@@ -85,12 +85,19 @@ section,h3[id]{scroll-margin-top:16px}
   #inicio>div:first-child>div{grid-template-columns:1fr}
   :is(#cardapio,#vendidos) .card>:first-child{width:84px!important;height:84px!important;max-width:84px!important}
 }
+@media (max-width:700px){.vbtn{display:none!important}}
+.vbtn{background:transparent;color:#2fe6ff;border:1.5px solid #2fe6ff;border-radius:999px;padding:8px 16px;font:700 13px/1 'Inter',system-ui,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:transform .2s,box-shadow .2s}.vbtn:hover{transform:scale(1.04);box-shadow:0 0 12px rgba(47,230,255,.35)}
+.mpreview{position:fixed;inset:0;z-index:9999;background:#07080a;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+.mpreview.open{display:flex}
+.mpreview-bar{display:flex;align-items:center;gap:16px;color:#c5cbd3;font:600 14px/1.2 'Inter',system-ui,sans-serif}
+.mpreview-frame{width:390px;max-width:100%;height:min(844px,calc(100vh - 80px));border:3px solid #2a2e35;border-radius:28px;box-shadow:0 24px 60px rgba(0,0,0,.85);background:#0b0c0e}
+html{scroll-behavior:smooth}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style></head>
 <body>
 <div style="background:#0b0c0e;color:#fff;font-family:'Inter',system-ui,sans-serif">
 <header style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px clamp(16px,4vw,56px);border-bottom:3px solid #ff8a1f;box-shadow:0 0 18px rgba(255,138,31,.4)">
 <a href="#inicio"><img src="img/logo_hd.png" alt="Lu Burguers" style="width:120px;display:block"></a>
-<nav style="display:flex;flex-wrap:wrap;gap:8px 28px;font-weight:700"><a href="#inicio">Início</a><a href="#cardapio">Cardápio</a><a href="#sobre">Sobre nós</a><a href="#contato">Contato</a></nav>
+<nav style="display:flex;flex-wrap:wrap;gap:8px 28px;font-weight:700;align-items:center"><a href="#inicio">Início</a><a href="#cardapio">Cardápio</a><a href="#sobre">Sobre nós</a><a href="#contato">Contato</a><button type="button" class="vbtn" id="btnMobileView" aria-label="Visualizar como mobile">📱 Ver Mobile</button></nav>
 <details class="mnav"><summary>Menu</summary><div><a href="#inicio">Início</a><a href="#cardapio">Cardápio</a><a href="#sobre">Sobre nós</a><a href="#contato">Contato</a></div></details>
 </header>
 <div id="inicio" style="display:flex;flex-wrap:wrap;align-items:center;gap:40px;padding:56px clamp(16px,4vw,56px);background:radial-gradient(circle at 75% 50%,#3d1d05,#0b0c0e 60%)">
@@ -108,6 +115,7 @@ section,h3[id]{scroll-margin-top:16px}
 </div>
 
 <button type="button" class="btt" aria-label="Voltar ao topo">↑ Topo</button>
+<div class="mpreview" id="mobilePreview" role="dialog" aria-modal="true" aria-label="Visualização Mobile"><div class="mpreview-bar"><span>Visualização Mobile (390px)</span><button type="button" class="vbtn" id="btnCloseMobileView">✕ Voltar para Desktop</button></div><iframe class="mpreview-frame" id="mobileFrame" title="Prévia Mobile Lu Burguers"></iframe></div>
 <script>
 (()=>{
   const menu=document.querySelector('.mnav');
@@ -166,5 +174,6 @@ section,h3[id]{scroll-margin-top:16px}
   syncHeights();
   onScroll();
 })();
+(function(){var btn=document.getElementById('btnMobileView'),box=document.getElementById('mobilePreview'),frame=document.getElementById('mobileFrame'),closeBtn=document.getElementById('btnCloseMobileView');if(window.self!==window.top){if(btn)btn.style.display='none';return;}if(!btn||!box||!frame)return;btn.addEventListener('click',function(){if(!frame.src)frame.src=location.href.split('#')[0];box.classList.add('open');document.body.style.overflow='hidden';});closeBtn.addEventListener('click',function(){box.classList.remove('open');document.body.style.overflow='';});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&box.classList.contains('open'))closeBtn.click();});})();
 </script>
 </body></html>
