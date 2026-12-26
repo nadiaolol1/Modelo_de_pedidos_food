@@ -47,6 +47,7 @@
     searchQuery: '',
     unitOpen: false,
     hoursOpen: false,
+    spaceOpen: false,
     settingsOpen: false,
     pendingDeleteId: '',
     authStep: 'phone',
@@ -56,6 +57,9 @@
     modalExtras: new Set(),
     modalNotes: '',
     checkoutPayment: 'pix',
+    checkoutName: '',
+    checkoutPhone: '',
+    checkoutAddress: '',
     checkoutChangeFor: '',
     checkoutError: '',
     checkoutSubmitting: false,
@@ -269,6 +273,13 @@
   function renderStoreHeader() {
     document.getElementById('sidebarBrandName').textContent = state.config.name;
     document.getElementById('storeName').textContent = state.config.name;
+    const sinceEl = document.getElementById('storeSince');
+    if (sinceEl) sinceEl.textContent = state.config.since || 'Desde 2001';
+    const badgeEl = document.getElementById('bannerBadge');
+    const unitForBadge = getActiveUnit();
+    if (badgeEl) {
+      badgeEl.textContent = `${state.config.since || 'Desde 2001'} · ${(unitForBadge.city || 'Pindamonhangaba').replace(/\s*-\s*SP$/i, '')}`;
+    }
     document.getElementById('storeSubtitle').textContent = state.config.subtitle;
     document.getElementById('storeRating').innerHTML = `<span>★ ${escapeHtml(state.config.rating)}</span><span class="muted-count">(${escapeHtml(state.config.reviewCount)})</span>`;
     document.getElementById('storePromoText').textContent = state.config.promoText;
@@ -338,6 +349,47 @@
         </div>`
       )
       .join('');
+
+    const spaceBody = document.getElementById('spaceBody');
+    const spaceToggle = document.getElementById('spaceToggle');
+    const spaceToggleLabel = document.getElementById('spaceToggleLabel');
+    if (spaceBody && spaceToggle && spaceToggleLabel) {
+      spaceBody.classList.toggle('hidden', !state.spaceOpen);
+      spaceToggle.setAttribute('aria-expanded', String(state.spaceOpen));
+      spaceToggleLabel.textContent = state.spaceOpen ? 'Ocultar fotos ⌃' : 'Ver fotos ⌄';
+    }
+
+    const waDigits = digitsOnly(state.config.whatsapp);
+    const waHref = waDigits ? `https://wa.me/${waDigits.startsWith('55') ? waDigits : '55' + waDigits}` : '';
+    const waText = waDigits ? formatBrPhone(waDigits) : '';
+    const igHandle = state.config.instagram || '';
+    const igHref = igHandle ? `https://instagram.com/${encodeURIComponent(igHandle.replace(/^@/, ''))}` : '';
+    const fbHandle = state.config.facebook || '';
+    const fbHref = fbHandle ? `https://facebook.com/${encodeURIComponent(fbHandle.replace(/^\//, ''))}` : '';
+    const landline = state.config.phoneLandline || '';
+
+    const spaceContacts = document.getElementById('spaceContacts');
+    if (spaceContacts) {
+      spaceContacts.innerHTML = [
+        waHref ? `<a class="space-chip" href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer">WhatsApp ${escapeHtml(waText)}</a>` : '',
+        landline ? `<span class="space-chip">Disk Lanches ${escapeHtml(landline)}</span>` : '',
+        igHref ? `<a class="space-chip" href="${escapeHtml(igHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(igHandle)}</a>` : '',
+        fbHref ? `<a class="space-chip" href="${escapeHtml(fbHref)}" target="_blank" rel="noopener noreferrer">fb${escapeHtml(fbHandle)}</a>` : '',
+      ].filter(Boolean).join('');
+    }
+
+    const storeFooter = document.getElementById('storeFooter');
+    if (storeFooter) {
+      storeFooter.innerHTML = `
+        <span><strong>${escapeHtml(state.config.name)}</strong> · ${escapeHtml(state.config.since || 'Desde 2001')} · ${escapeHtml(unit.city || 'Pindamonhangaba - SP')}</span>
+        <div class="footer-links">
+          ${waHref ? `<a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer">WhatsApp: ${escapeHtml(waText)}</a>` : ''}
+          ${landline ? `<span>Disk: ${escapeHtml(landline)}</span>` : ''}
+          ${igHref ? `<a href="${escapeHtml(igHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(igHandle)}</a>` : ''}
+          ${fbHref ? `<a href="${escapeHtml(fbHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(fbHandle)}</a>` : ''}
+        </div>
+      `;
+    }
   }
 
   function renderCategoryPills() {
@@ -582,6 +634,9 @@
   /* Bag & Checkout Drawer */
   function openBagDrawer() {
     state.checkoutError = '';
+    if (!state.checkoutName && state.user?.name) state.checkoutName = state.user.name;
+    if (!state.checkoutPhone && state.user?.phone) state.checkoutPhone = formatBrPhone(state.user.phone);
+    if (!state.checkoutAddress && state.user?.address) state.checkoutAddress = state.user.address;
     renderBagDrawer();
     document.getElementById('bagDrawer').classList.remove('hidden');
   }
@@ -646,9 +701,9 @@
       })
       .join('');
 
-    const uName = state.user?.name || '';
-    const uPhone = state.user?.phone ? formatBrPhone(state.user.phone) : '';
-    const uAddr = state.user?.address || '';
+    const uName = state.checkoutName;
+    const uPhone = state.checkoutPhone;
+    const uAddr = state.checkoutAddress;
     const consultTag = summary.hasConsultItems ? ' (+ itens sob consulta)' : '';
 
     body.innerHTML = `
@@ -739,6 +794,9 @@
     const address = (document.getElementById('coAddress')?.value || '').trim();
     const changeFor = (document.getElementById('coChange')?.value || '').trim();
 
+    state.checkoutName = name;
+    state.checkoutPhone = formatBrPhone(phoneDigits);
+    state.checkoutAddress = address;
     state.checkoutChangeFor = changeFor;
 
     if (name.length < 2) {
@@ -785,6 +843,9 @@
       writeStorage(STORAGE_KEYS.user, state.user);
 
       state.bag = [];
+      state.checkoutName = name;
+      state.checkoutPhone = formatBrPhone(phoneDigits);
+      state.checkoutAddress = address || state.user?.address || '';
       state.checkoutChangeFor = '';
       state.checkoutSubmitting = false;
       saveBag();
@@ -805,6 +866,9 @@
     const waLabel = order.whatsapp?.hasStoreWhatsapp
       ? 'Confirmar no WhatsApp da loja'
       : 'Abrir resumo no meu WhatsApp';
+    const previewText = order.whatsapp?.hasStoreWhatsapp
+      ? order.whatsapp.storeText
+      : order.whatsapp?.confirmationText || '';
     const itemsHtml = (order.items || [])
       .map(
         (it) => `
@@ -824,7 +888,7 @@
       <div style="text-align:center;padding-top:6px">
         <div style="display:inline-flex;width:54px;height:54px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);align-items:center;justify-content:center;font-size:26px;font-weight:800;margin-bottom:10px">✓</div>
         <h2 style="margin:0;font-size:22px;font-weight:800">Pedido ${escapeHtml(order.code)} recebido!</h2>
-        <p style="margin:6px 0 0;font-size:13.5px;color:var(--muted)">Seu pedido já está salvo no painel da hamburgueria.</p>
+        <p style="margin:6px 0 0;font-size:13.5px;color:var(--muted)">Agora é só confirmar no WhatsApp da Lu Burguers 🍔</p>
       </div>
 
       <div class="order-items">${itemsHtml}</div>
@@ -838,12 +902,12 @@
 
       <div>
         <p class="section-caption">Mensagem pronta para WhatsApp</p>
-        <div class="wa-preview">${escapeHtml(order.whatsapp?.confirmationText || '')}</div>
+        <div class="wa-preview">${escapeHtml(previewText)}</div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:8px">
         ${waUrl ? `<a class="btn-wa btn-block" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(waLabel)}</a>` : ''}
-        <button type="button" class="btn-secondary btn-block" data-copy-text="${escapeHtml(order.whatsapp?.confirmationText || '')}">Copiar resumo do pedido</button>
+        <button type="button" class="btn-secondary btn-block" data-copy-text="${escapeHtml(previewText)}">Copiar resumo do pedido</button>
         <button type="button" class="btn-primary btn-block" id="confirmGoOrdersBtn">Ver em Pedidos / Painel da Loja</button>
       </div>
     `;
@@ -857,6 +921,10 @@
   /* Orders & Store Panel View */
   function renderOrderCard(order, isStoreView) {
     const st = ORDER_STATUSES[order.status] || ORDER_STATUSES.novo;
+    const statusLabel =
+      !isStoreView && order.status === 'novo'
+        ? 'Aguardando confirmação'
+        : st.label;
     const payLabel =
       order.paymentMethod === 'pix'
         ? 'Pix'
@@ -914,7 +982,7 @@
             <div class="order-code">${escapeHtml(order.code)}</div>
             <div class="order-time">${escapeHtml(formatDateTime(order.createdAt))} · ${order.deliveryMode === 'retirada' ? 'Retirada na loja' : 'Entrega'}</div>
           </div>
-          <span class="status-badge tone-${escapeHtml(st.tone)}">${escapeHtml(st.label)}</span>
+          <span class="status-badge tone-${escapeHtml(st.tone)}">${escapeHtml(statusLabel)}</span>
         </div>
 
         <div class="order-customer">
@@ -1424,12 +1492,28 @@
       return;
     }
 
+    if (e.target.id === 'coName') {
+      state.checkoutName = e.target.value;
+      return;
+    }
+
+    if (e.target.id === 'coAddress') {
+      state.checkoutAddress = e.target.value;
+      return;
+    }
+
+    if (e.target.id === 'coChange') {
+      state.checkoutChangeFor = e.target.value;
+      return;
+    }
+
     if (
       e.target.id === 'coPhone' ||
       e.target.id === 'pfPhone' ||
       e.target.id === 'stWhatsapp'
     ) {
       e.target.value = formatBrPhone(e.target.value);
+      if (e.target.id === 'coPhone') state.checkoutPhone = e.target.value;
       return;
     }
 
@@ -1530,6 +1614,11 @@
     renderStoreHeader();
   });
 
+  document.getElementById('spaceToggle').addEventListener('click', () => {
+    state.spaceOpen = !state.spaceOpen;
+    renderStoreHeader();
+  });
+
   document.getElementById('openBagBtn').addEventListener('click', openBagDrawer);
   document.getElementById('mobileBagBtn').addEventListener('click', openBagDrawer);
   document.getElementById('bagDrawerClose').addEventListener('click', closeBagDrawer);
@@ -1551,11 +1640,58 @@
   document.getElementById('itemAddBtn').addEventListener('click', addModalItemToBag);
   document.getElementById('confirmModalClose').addEventListener('click', closeConfirmModal);
 
+  const btnMobileView = document.getElementById('btnMobileView');
+  const mobilePreview = document.getElementById('mobilePreview');
+  const mobileFrame = document.getElementById('mobileFrame');
+  const mobileDeviceFrame = document.getElementById('mobileDeviceFrame');
+  const mobilePreviewWidthLabel = document.getElementById('mobilePreviewWidthLabel');
+  const btnCloseMobileView = document.getElementById('btnCloseMobileView');
+
+  let isInIframe = false;
+  try {
+    isInIframe = window.self !== window.top;
+  } catch {
+    isInIframe = true;
+  }
+
+  function closeMobilePreview() {
+    if (!mobilePreview) return;
+    mobilePreview.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  if (btnMobileView && isInIframe) {
+    btnMobileView.classList.add('hidden');
+  } else if (btnMobileView && mobilePreview && mobileFrame) {
+    btnMobileView.addEventListener('click', () => {
+      mobileFrame.src = location.href.split('#')[0];
+      mobilePreview.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    });
+    if (btnCloseMobileView) {
+      btnCloseMobileView.addEventListener('click', closeMobilePreview);
+    }
+    mobilePreview.addEventListener('click', (e) => {
+      if (e.target === mobilePreview) closeMobilePreview();
+    });
+    document.querySelectorAll('[data-preview-w]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const w = Number(btn.dataset.previewW) || 390;
+        if (mobileDeviceFrame) mobileDeviceFrame.style.width = `${w}px`;
+        if (mobilePreviewWidthLabel) mobilePreviewWidthLabel.textContent = `${w}px`;
+        document.querySelectorAll('[data-preview-w]').forEach((other) => {
+          other.classList.toggle('active', other === btn);
+        });
+      });
+    });
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeItemModal();
       closeBagDrawer();
       closeConfirmModal();
+      closeMobilePreview();
     }
   });
 

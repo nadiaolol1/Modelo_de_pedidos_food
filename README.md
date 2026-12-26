@@ -20,7 +20,8 @@ Depois acesse **http://127.0.0.1:8080** no navegador.
 - **Cardápio visual completo** usando todas as imagens reais em `img/` (incluindo recortes de `img/sprite.jpg`), busca instantânea, categorias fixas em pílulas e card flutuante da loja com seletor de entrega/retirada e horários.
 - **Personalização e Sacola:** modal para escolher adicionais (queijo, bacon, ovo, carne, maionese, sem cebola/tomate), observações, quantidade e gaveta de checkout com Entrega ou Retirada, Pix/Cartão/Dinheiro (com troco) e cálculo automático no servidor.
 - **Acesso rápido por celular (`+55`):** tela **Entrar** para salvar nome, WhatsApp e endereço padrão e acompanhar pedidos anteriores em **Meus Pedidos**.
-- **Painel da Loja + WhatsApp (`wa.me`):** recebe pedidos salvos localmente em `data/orders.json` (ignorado pelo Git), exibe as fotos de cada item pedido, KPIs, atualização de status (`Novo` → `Confirmado` → `Em preparo` → `Saiu para entrega` / `Pronto para retirada` → `Concluído` / `Cancelado`) e botão de 1 clique para enviar a confirmação pronta no WhatsApp do cliente.
+- **Painel da Loja + WhatsApp (`wa.me`):** recebe pedidos salvos localmente em `data/orders.json` (ignorado pelo Git), exibe as fotos de cada item pedido, KPIs, atualização de status e botão de 1 clique para enviar a confirmação humanizada (com emotes) no WhatsApp do cliente.
+- **Botão Ver Mobile (desktop):** prévia interativa em moldura de celular (`390px` / `360px`) direto na barra lateral esquerda.
 
 ## Estrutura do Projeto
 
@@ -29,14 +30,17 @@ food01/
 ├── .github/
 │   ├── PULL_REQUEST_TEMPLATE.md  # Checklist padrão para Pull Requests
 │   └── workflows/                # Workflows do GitHub Actions
-├── img/                          # Imagens do cardápio, logo e destaque
+├── img/                          # Imagens do cardápio, logo e espaço físico
 │   ├── burger_solo.png
 │   ├── contra.jpg
 │   ├── fritas.jpg
+│   ├── geladeiras.jpg
 │   ├── hero.jpg
 │   ├── hotdog.jpg
 │   ├── logo_hd.png
+│   ├── salao.jpg
 │   ├── sprite.jpg
+│   ├── trailer.jpg
 │   ├── xbacon.jpg
 │   └── xcontra.jpg
 ├── .editorconfig                 # Padrão de formatação entre editores

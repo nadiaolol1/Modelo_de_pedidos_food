@@ -6,7 +6,7 @@
   <title>Lu Burguers — Pedidos</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@600;700&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -43,6 +43,14 @@
           </svg>
           <span>Perfil</span>
         </button>
+
+        <button type="button" class="nav-item mobile-view-btn" id="btnMobileView" aria-label="Visualizar versão mobile">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="7" y="2" width="10" height="20" rx="2.5"/>
+            <line x1="11" y1="18" x2="13" y2="18"/>
+          </svg>
+          <span>Ver Mobile</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -75,7 +83,7 @@
       <!-- View 1: Cardápio -->
       <section id="viewMenu" class="view-panel">
         <div class="store-banner">
-          <img src="img/burger_solo.png" alt="Hambúrguer artesanal Lu Burguers" class="banner-burger">
+          <span class="banner-badge" id="bannerBadge">Desde 2001 · Pindamonhangaba</span>
         </div>
 
         <div class="content-wrap">
@@ -84,13 +92,15 @@
               <div class="store-identity">
                 <span class="brand-mark brand-mark-lg"><img src="img/logo_hd.png" alt="Lu Burguers"></span>
                 <div class="store-title-group">
-                  <h1 id="storeName">Lu Burguers</h1>
-                  <p class="store-subtitle" id="storeSubtitle">Cardápio ao vivo — pedido cai direto no restaurante</p>
+                  <h1><span id="storeName">Lu Burguers</span><span class="since-pill" id="storeSince">Desde 2001</span></h1>
+                  <p class="store-subtitle" id="storeSubtitle">Desde 2001 · Lanches artesanais feitos na hora</p>
                 </div>
               </div>
-              <div class="rating-pill" id="storeRating">
-                <span>★ 5,0</span>
-                <span class="muted-count">(128)</span>
+              <div class="store-card-pills">
+                <div class="rating-pill" id="storeRating">
+                  <span>★ 5,0</span>
+                  <span class="muted-count">(128)</span>
+                </div>
               </div>
             </div>
 
@@ -135,6 +145,38 @@
               </button>
               <div class="hours-list hidden" id="hoursList"></div>
             </div>
+
+            <!-- Collapsible Real Space Gallery -->
+            <div class="space-box" id="spaceBox">
+              <button type="button" class="space-toggle" id="spaceToggle" aria-expanded="false">
+                <span class="space-toggle-left">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="2"/>
+                    <circle cx="9" cy="10" r="1.6"/>
+                    <path d="M21 15l-5-4-4 3-3-2-6 5"/>
+                  </svg>
+                  <span>Conheça nosso espaço</span>
+                </span>
+                <span class="inline-action" id="spaceToggleLabel">Ver fotos ⌄</span>
+              </button>
+              <div class="space-body hidden" id="spaceBody">
+                <div class="space-gallery">
+                  <figure class="space-photo">
+                    <img loading="lazy" decoding="async" src="img/salao.jpg" alt="Salão interno da Lu Burguers com parede lousa e mesas de madeira">
+                    <figcaption>Salão interno</figcaption>
+                  </figure>
+                  <figure class="space-photo">
+                    <img loading="lazy" decoding="async" src="img/trailer.jpg" alt="Trailer Disk Lanches e área externa da Lu Burguers">
+                    <figcaption>Trailer & área externa</figcaption>
+                  </figure>
+                  <figure class="space-photo">
+                    <img loading="lazy" decoding="async" src="img/geladeiras.jpg" alt="Parede de tijolos e geladeiras de bebidas geladas">
+                    <figcaption>Bebidas geladas</figcaption>
+                  </figure>
+                </div>
+                <div class="space-contacts" id="spaceContacts"></div>
+              </div>
+            </div>
           </div>
 
           <!-- Sticky Category Pills + Search -->
@@ -153,6 +195,9 @@
 
           <!-- 2-Column Menu Sections -->
           <div class="menu-sections" id="menuSections"></div>
+
+          <!-- Simple Store Footer -->
+          <footer class="store-footer" id="storeFooter"></footer>
         </div>
       </section>
 
@@ -266,6 +311,21 @@
     <div class="modal-card">
       <button type="button" class="modal-close" id="confirmModalClose" aria-label="Fechar">×</button>
       <div class="modal-scroll" id="confirmModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Mobile Preview Overlay (Desktop only) -->
+  <div class="mpreview hidden" id="mobilePreview" role="dialog" aria-modal="true" aria-label="Visualização Mobile">
+    <div class="mpreview-bar">
+      <span class="mpreview-title">Visualização Mobile (<span id="mobilePreviewWidthLabel">390px</span>)</span>
+      <div class="mpreview-actions">
+        <button type="button" class="mpreview-size active" data-preview-w="390">390px</button>
+        <button type="button" class="mpreview-size" data-preview-w="360">360px</button>
+        <button type="button" class="btn-primary btn-sm" id="btnCloseMobileView">✕ Voltar para Desktop</button>
+      </div>
+    </div>
+    <div class="mpreview-device" id="mobileDeviceFrame">
+      <iframe class="mpreview-frame" id="mobileFrame" title="Prévia Mobile Lu Burguers"></iframe>
     </div>
   </div>
 
