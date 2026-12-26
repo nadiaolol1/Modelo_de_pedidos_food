@@ -2009,6 +2009,30 @@ a.space-chip:hover {
   background: var(--bg);
 }
 
+/* Static Single Address Row */
+.address-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface-cream);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.address-box svg {
+  color: var(--brand);
+  flex: none;
+}
+
+.address-text {
+  min-width: 0;
+  line-height: 1.35;
+}
+
 /* Mobile Layout */
 @media (max-width: 768px) {
   .mobile-view-btn {
@@ -2060,12 +2084,33 @@ a.space-chip:hover {
 
   .store-card {
     margin-top: -38px;
-    padding: 16px;
+    padding: 14px 15px;
+    gap: 10px;
     border-radius: 18px;
   }
 
   .store-card-top {
-    align-items: flex-start;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .store-identity {
+    gap: 10px;
+  }
+
+  .store-title-group h1 {
+    font-size: 20px;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+
+  .store-subtitle {
+    font-size: 12.5px;
+  }
+
+  .rating-pill {
+    padding: 5px 9px;
+    font-size: 11.5px;
   }
 
   .brand-mark-lg {
