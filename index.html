@@ -1,179 +1,277 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Lu Burguers — cardápio</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Oswald:wght@700&display=swap">
-<style>
-.it{flex-direction:row;align-items:flex-start;padding:14px}
-.ft{width:112px;height:112px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center}
-h4{margin:0;font-size:19px}
-body{margin:0}
-h1,h2,h3,p{margin:0}
-h2,h3{font-family:'Oswald',sans-serif;text-transform:uppercase}
-h2{font-size:clamp(30px,4vw,44px);color:#ff8a1f}
-h2::after{content:"";display:block;width:80px;height:4px;margin-top:8px;border-radius:4px;background:#ff8a1f}
-#sobre h2::after{margin:8px auto 0}
-a{color:#fff;text-decoration:none}
-a:hover{color:#ff8a1f}
-.card{background:#181a1d;border:1px solid #6b3c12;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:12px;transition:transform .25s,box-shadow .25s}
-.card:hover{transform:translateY(-6px);border-color:#ff8a1f;box-shadow:0 0 22px rgba(255,138,31,.35)}
-.card p{line-height:1.6;color:#c5cbd3}
-.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 24px;border:2px solid #2fe6ff;border-radius:999px;font-weight:700;box-shadow:0 0 12px rgba(47,230,255,.35);transition:transform .2s}
-.btn:hover{transform:scale(1.04)}
-.o{border-color:#ff8a1f;box-shadow:0 0 12px rgba(255,138,31,.35)}
-.b3d{animation:g 6s ease-in-out infinite alternate}
-@keyframes g{from{transform:perspective(900px) rotateY(-8deg)}to{transform:perspective(900px) rotateY(8deg) translateY(-10px)}}
-.mnav{display:none}
-.btt{display:none}
-html{scroll-behavior:smooth}
-section,h3[id]{scroll-margin-top:16px}
-@media (prefers-reduced-motion:reduce){
-  html{scroll-behavior:auto}
-  .b3d{animation:none}
-  .card,.btn,.btt{transition:none}
-}
-@media (max-width:768px){
-  header{position:sticky;top:0;z-index:30;background:rgba(11,12,14,.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:8px 16px!important;flex-wrap:nowrap!important}
-  header img{width:78px!important;height:auto}
-  header>nav{display:none!important}
-  .mnav{display:block}
-  .mnav summary{list-style:none;min-height:42px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;border:2px solid #ff8a1f;border-radius:12px;background:rgba(255,138,31,.08);color:#fff;font-weight:700;font-size:15px;cursor:pointer;user-select:none}
-  .mnav summary::-webkit-details-marker{display:none}
-  .mnav summary::before{content:"☰";font-size:16px;line-height:1;color:#ff8a1f}
-  .mnav[open] summary::before{content:"✕"}
-  .mnav div{position:absolute;left:0;right:0;top:100%;background:#14161a;border-bottom:3px solid #ff8a1f;box-shadow:0 16px 32px rgba(0,0,0,.75);display:flex;flex-direction:column;padding:4px 16px 10px}
-  .mnav div a{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-size:17px;font-weight:700;border-bottom:1px solid #242830}
-  .mnav div a:last-child{border-bottom:0}
-  .mnav div a::after{content:"›";color:#ff8a1f;font-size:20px}
-  #inicio{padding:20px 16px 28px!important;gap:18px!important;background:radial-gradient(circle at 50% 75%,#3d1d05,#0b0c0e 68%)!important}
-  #inicio>div{flex:1 1 100%!important}
-  #inicio>div:first-child{gap:14px!important}
-  #inicio h1{font-size:clamp(34px,9.5vw,48px)!important;line-height:1.08!important}
-  #inicio p{font-size:16px!important;line-height:1.5!important}
-  #inicio>div:first-child>div{display:grid!important;grid-template-columns:1fr 1fr;gap:10px!important}
-  #inicio .btn{justify-content:center;text-align:center;min-height:48px;padding:0 12px;font-size:15px}
-  #inicio>div:last-child{display:flex;justify-content:center}
-  #inicio>div:last-child img{max-width:280px;width:82%!important}
-  .b3d{animation:none}
-  main{padding:28px 16px 40px!important;gap:40px!important}
-  section,#inicio{scroll-margin-top:calc(var(--mh,71px) + 12px)!important}
-  h3[id]{scroll-margin-top:calc(var(--mh,71px) + var(--ch,52px) + 12px)!important}
-  nav[aria-label="Categorias"]{position:sticky;top:var(--mh,71px);z-index:20;background:rgba(11,12,14,.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);flex-wrap:nowrap!important;overflow-x:auto;gap:8px!important;margin:0 -16px;padding:8px 16px;border-bottom:1px solid #262a33;box-shadow:0 6px 14px rgba(0,0,0,.45);-webkit-overflow-scrolling:touch;scrollbar-width:none;-ms-overflow-style:none}
-  nav[aria-label="Categorias"]::-webkit-scrollbar{display:none}
-  nav[aria-label="Categorias"] a{flex:none;min-height:36px;padding:0 14px;font-size:13px;border:1px solid #2e3440;background:#14161a;color:#e6eaf0;box-shadow:none;white-space:nowrap}
-  nav[aria-label="Categorias"] a.active,nav[aria-label="Categorias"] a:hover{background:#ff8a1f;border-color:#ff8a1f;color:#140a02}
-  :is(#cardapio,#vendidos){gap:12px!important}
-  :is(#cardapio,#vendidos)>div{gap:10px!important}
-  :is(#cardapio,#vendidos) h2{font-size:26px}
-  :is(#cardapio,#vendidos) h3{font-size:20px!important;margin-top:14px;padding-bottom:6px;border-bottom:1px solid rgba(255,138,31,.25)}
-  :is(#cardapio,#vendidos) .card{flex-direction:row-reverse!important;align-items:center!important;gap:12px;padding:12px;background:#14161a;border:1px solid #262a33;border-radius:14px;box-shadow:none}
-  .card:hover{transform:none;box-shadow:none}
-  :is(#cardapio,#vendidos) .card>:first-child{width:100px!important;height:100px!important;max-width:100px!important;aspect-ratio:1/1!important;flex:none;align-self:center!important;margin:0!important;border-radius:12px!important;border:1px solid rgba(255,255,255,.08);box-sizing:border-box}
-  :is(#cardapio,#vendidos) .card>[role="img"]:not(.ft)>div{margin-top:0!important}
-  :is(#cardapio,#vendidos) .card>div:last-child{flex:1;min-width:0;flex-direction:row!important;flex-wrap:wrap;align-items:center;gap:6px 10px!important}
-  :is(#cardapio,#vendidos) h4{width:100%;font-size:16px;line-height:1.25;color:#fff}
-  :is(#cardapio,#vendidos) .card p{width:100%;font-size:13px;line-height:1.4;color:#aeb6c2}
-  :is(#cardapio,#vendidos) .card strong{flex:1 1 auto;font-size:clamp(15px,4.2vw,18px)!important;color:#ff8a1f;white-space:nowrap}
-  :is(#cardapio,#vendidos) .card a[href="#contato"]{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:36px;padding:0 14px!important;background:#ff8a1f;color:#140a02;border-radius:999px;font-size:13px;font-weight:700;white-space:nowrap;box-sizing:border-box;transition:transform .15s,filter .15s}
-  :is(#cardapio,#vendidos) .card a[href="#contato"]:hover{color:#140a02;filter:brightness(1.06)}
-  :is(#cardapio,#vendidos) .card a[href="#contato"]:active{transform:scale(.96)}
-  #sobre{padding:16px;background:#14161a;border:1px solid #262a33;border-radius:16px}
-  #sobre p{font-size:15px!important;line-height:1.6!important}
-  footer{flex-direction:column;align-items:stretch;gap:10px!important;padding:24px 16px calc(76px + env(safe-area-inset-bottom,0px))!important}
-  footer span{padding:12px 14px;background:#14161a;border:1px solid #262a33;border-radius:12px;font-size:14px}
-  .btt{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:25;display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 14px;border:1px solid rgba(255,138,31,.65);border-radius:999px;background:rgba(20,22,26,.94);color:#ff8a1f;font-family:inherit;font-size:13px;font-weight:700;box-shadow:0 8px 20px rgba(0,0,0,.55);opacity:0;pointer-events:none;transform:translateY(8px);transition:opacity .2s,transform .2s;cursor:pointer}
-  .btt.show{opacity:1;pointer-events:auto;transform:translateY(0)}
-}
-@media (max-width:350px){
-  #inicio>div:first-child>div{grid-template-columns:1fr}
-  :is(#cardapio,#vendidos) .card>:first-child{width:84px!important;height:84px!important;max-width:84px!important}
-}
-@media (max-width:700px){.vbtn{display:none!important}}
-.vbtn{background:transparent;color:#2fe6ff;border:1.5px solid #2fe6ff;border-radius:999px;padding:8px 16px;font:700 13px/1 'Inter',system-ui,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:transform .2s,box-shadow .2s}.vbtn:hover{transform:scale(1.04);box-shadow:0 0 12px rgba(47,230,255,.35)}
-.mpreview{position:fixed;inset:0;z-index:9999;background:#07080a;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
-.mpreview.open{display:flex}
-.mpreview-bar{display:flex;align-items:center;gap:16px;color:#c5cbd3;font:600 14px/1.2 'Inter',system-ui,sans-serif}
-.mpreview-frame{width:390px;max-width:100%;height:min(844px,calc(100vh - 80px));border:3px solid #2a2e35;border-radius:28px;box-shadow:0 24px 60px rgba(0,0,0,.85);background:#0b0c0e}
-html{scroll-behavior:smooth}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-</style></head>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lu Burguers — Pedidos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
 <body>
-<div style="background:#0b0c0e;color:#fff;font-family:'Inter',system-ui,sans-serif">
-<header style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px clamp(16px,4vw,56px);border-bottom:3px solid #ff8a1f;box-shadow:0 0 18px rgba(255,138,31,.4)">
-<a href="#inicio"><img src="img/logo_hd.png" alt="Lu Burguers" style="width:120px;display:block"></a>
-<nav style="display:flex;flex-wrap:wrap;gap:8px 28px;font-weight:700;align-items:center"><a href="#inicio">Início</a><a href="#cardapio">Cardápio</a><a href="#sobre">Sobre nós</a><a href="#contato">Contato</a><button type="button" class="vbtn" id="btnMobileView" aria-label="Visualizar como mobile">📱 Ver Mobile</button></nav>
-<details class="mnav"><summary>Menu</summary><div><a href="#inicio">Início</a><a href="#cardapio">Cardápio</a><a href="#sobre">Sobre nós</a><a href="#contato">Contato</a></div></details>
-</header>
-<div id="inicio" style="display:flex;flex-wrap:wrap;align-items:center;gap:40px;padding:56px clamp(16px,4vw,56px);background:radial-gradient(circle at 75% 50%,#3d1d05,#0b0c0e 60%)">
-<div style="flex:1 1 320px;display:flex;flex-direction:column;gap:24px">
-<h1 style="font-family:'Oswald',sans-serif;text-transform:uppercase;font-size:clamp(40px,6vw,82px);line-height:1.1">O sabor que vai <span style="color:#ff8a1f;text-shadow:0 0 16px rgba(255,138,31,.6)">dominar</span> sua fome!</h1>
-<p style="font-size:20px;line-height:1.6;color:#c5cbd3">Escolha seu lanche, chame os amigos e vem pro Lu Burguers.</p>
-<div style="display:flex;flex-wrap:wrap;gap:16px"><a class="btn" href="#cardapio">Ver cardápio</a><a class="btn o" style="background:#ff8a1f;color:#140a02" href="#contato">Peça agora</a></div>
-</div>
-<div style="flex:1.4 1 360px"><img class="b3d" src="img/burger_solo.png" alt="Hambúrguer artesanal com duas carnes, queijo, bacon, alface e tomate" style="display:block;width:100%;height:auto;filter:drop-shadow(0 24px 28px rgba(0,0,0,.65))"></div>
-</div>
-<main style="padding:64px clamp(16px,4vw,56px);display:flex;flex-direction:column;gap:72px">
-<section id="vendidos" style="display:flex;flex-direction:column;gap:24px"><h2>Destaques</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><img loading="lazy" decoding="async" src="img/hero.jpg" alt="X Tudo" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Tudo</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 35,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/xbacon.jpg" alt="X Bacon" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Bacon</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 33,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Salada" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Salada</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 20,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div></section><section id="cardapio" style="display:flex;flex-direction:column;gap:24px"><h2>Cardápio</h2><nav aria-label="Categorias" style="display:flex;flex-wrap:wrap;gap:12px"><a class="btn" href="#hotdog">Hot Dog</a><a class="btn" href="#hamburgueres">Hambúrguer</a><a class="btn" href="#max">Max</a><a class="btn" href="#contra">Contra Filé</a><a class="btn" href="#frango">Filé de Frango</a><a class="btn" href="#carijo">Carijó</a><a class="btn" href="#gourmet">Gourmet</a><a class="btn" href="#kids">Kids</a><a class="btn" href="#porcoes">Porções</a><a class="btn" href="#bebidas">Bebidas</a><a class="btn" href="#sobremesas">Sobremesas</a></nav><h3 id="hotdog" style="font-size:28px;color:#ff8a1f">Hot Dog</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><img loading="lazy" decoding="async" src="img/hotdog.jpg" alt="Hot Dog" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Hot Dog</h4><p>Pão, salsicha, maionese, requeijão, mostarda, ketchup, purê e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 18,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/hotdog.jpg" alt="X Hot Dog" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Hot Dog</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 20,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/hotdog.jpg" alt="X Hot Egg" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Hot Egg</h4><p>Ingredientes + queijo + ovo</p><strong style="font-size:20px;color:#ff8a1f">R$ 21,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/hotdog.jpg" alt="X Hot Bacon" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Hot Bacon</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 24,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/hotdog.jpg" alt="X Hot Tudo" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Hot Tudo</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 27,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="hamburgueres" style="font-size:28px;color:#ff8a1f">Hambúrguer</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><div role="img" aria-label="Hambúrguer" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Hambúrguer</h4><p>Pão, carne de hambúrguer (90g), maionese, purê e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 27,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Salada" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Salada</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 20,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Egg" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 75% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Egg</h4><p>Ingredientes + queijo + ovo</p><strong style="font-size:20px;color:#ff8a1f">R$ 31,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/xbacon.jpg" alt="X Bacon" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Bacon</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 33,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/hero.jpg" alt="X Tudo" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Tudo</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 35,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="max" style="font-size:28px;color:#ff8a1f">Max</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><div role="img" aria-label="Max" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 100% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Max</h4><p>Pão, carne Max (120g), maionese, purê, requeijão, mostarda e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 35,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Max" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 100% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Max</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 37,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Max Egg" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 100% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Max Egg</h4><p>Ingredientes + queijo + ovo</p><strong style="font-size:20px;color:#ff8a1f">Consulte o preço</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/xbacon.jpg" alt="X Max Bacon" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Max Bacon</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 41,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/hero.jpg" alt="X Max Tudo" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Max Tudo</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 43,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="contra" style="font-size:28px;color:#ff8a1f">Contra Filé</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><img loading="lazy" decoding="async" src="img/contra.jpg" alt="Contra Filé" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Contra Filé</h4><p>Pão, filé (140g), maionese, purê, requeijão, mostarda e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 45,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/xcontra.jpg" alt="X Contra Filé" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Contra Filé</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 47,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="frango" style="font-size:28px;color:#ff8a1f">Filé de Frango</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><div role="img" aria-label="Filé de Frango" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 25% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Filé de Frango</h4><p>Pão, filé de frango (120g), maionese, purê, requeijão e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 32,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Filé" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 25% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Filé</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 34,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Filé Egg" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 25% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Filé Egg</h4><p>Ingredientes + queijo + ovo</p><strong style="font-size:20px;color:#ff8a1f">R$ 36,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Filé Bacon" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 25% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Filé Bacon</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 38,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Filé Tudo" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 25% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Filé Tudo</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">Consulte o preço</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="carijo" style="font-size:28px;color:#ff8a1f">Carijó</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><div role="img" aria-label="Carijó" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Carijó</h4><p>Pão, carijó, maionese, purê, requeijão, mostarda, tomate e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 32,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Carijó" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Carijó</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 34,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Carijó Egg" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Carijó Egg</h4><p>Ingredientes + queijo + ovo</p><strong style="font-size:20px;color:#ff8a1f">R$ 36,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Carijó Bacon" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Carijó Bacon</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 38,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Carijó Tudo" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 50% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Carijó Tudo</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">Consulte o preço</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="gourmet" style="font-size:28px;color:#ff8a1f">Gourmet</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><div role="img" aria-label="Gourmet" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 100% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Gourmet</h4><p>Pão, carne de fraldinha (150g), maionese, purê, requeijão e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 40,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Gourmet" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 100% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Gourmet</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 42,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Gourmet Egg" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 100% 0%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Gourmet Egg</h4><p>Ingredientes + queijo + ovo</p><strong style="font-size:20px;color:#ff8a1f">R$ 44,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/xbacon.jpg" alt="X Gourmet Bacon" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Gourmet Bacon</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">R$ 46,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><img loading="lazy" decoding="async" src="img/hero.jpg" alt="X Gourmet Tudo" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Gourmet Tudo</h4><p>Ingredientes + queijo + ovo + bacon</p><strong style="font-size:20px;color:#ff8a1f">Consulte o preço</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="kids" style="font-size:28px;color:#ff8a1f">Kids</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><div role="img" aria-label="Baby Burger" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 75% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Baby Burger</h4><p>Pão, carne de hambúrguer, maionese, purê, requeijão e mais.</p><strong style="font-size:20px;color:#ff8a1f">R$ 24,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card"><div role="img" aria-label="X Burguer" style="width:100%;aspect-ratio:4/3;overflow:hidden;border-radius:14px"><div style="width:100%;aspect-ratio:1;margin-top:-12.5%;background:url(img/sprite.jpg) 75% 50%/500% 300%"></div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>X Burguer</h4><p>Ingredientes + queijo</p><strong style="font-size:20px;color:#ff8a1f">R$ 20,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="porcoes" style="font-size:28px;color:#ff8a1f">Porções</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card"><img loading="lazy" decoding="async" src="img/fritas.jpg" alt="Batata Frita 200g" style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px"><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Batata Frita 200g</h4><strong style="font-size:20px;color:#ff8a1f">R$ 18,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card it"><div class="ft" role="img" aria-label="Batata Frita 200g com queijo" style="background:#fff url(img/sprite.jpg) 75% 100%/500% 300%"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Batata Frita 200g com queijo</h4><strong style="font-size:20px;color:#ff8a1f">R$ 22,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card it"><div class="ft" role="img" aria-label="Batata Frita 200g com queijo e bacon" style="background:#fff url(img/sprite.jpg) 100% 100%/500% 300%"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Batata Frita 200g com queijo e bacon</h4><strong style="font-size:20px;color:#ff8a1f">R$ 28,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="bebidas" style="font-size:28px;color:#ff8a1f">Bebidas</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card it"><div class="ft" role="img" aria-label="Coca-Cola Lata 350ml" style="background:#fff url(img/sprite.jpg) 100% 50%/500% 300%"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Coca-Cola Lata 350ml</h4><strong style="font-size:20px;color:#ff8a1f">R$ 15,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article><article class="card it"><div class="ft" role="img" aria-label="Fanta Laranja 2L" style="background:#fff url(img/sprite.jpg) 0% 100%/500% 300%"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Fanta Laranja 2L</h4><strong style="font-size:20px;color:#ff8a1f">R$ 25,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div><h3 id="sobremesas" style="font-size:28px;color:#ff8a1f">Sobremesas</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px"><article class="card it"><div class="ft" role="img" aria-label="Ouro Branco 20g" style="background:#fff url(img/sprite.jpg) 25% 100%/500% 300%"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><h4>Ouro Branco 20g</h4><strong style="font-size:20px;color:#ff8a1f">R$ 3,00</strong><a href="#contato" style="font-weight:700;padding:8px 0">Pedir ›</a></div></article></div></section><section id="sobre" style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;max-width:620px;margin:0 auto"><h2>Sobre nós</h2><p style="font-size:17px;line-height:1.7;color:#c5cbd3">O Lu Burguers é lugar de matar a fome com gosto. Escolha seu lanche no cardápio, chame quem você gosta e vem pro Lu Burguers.</p></section>
-</main>
-<footer id="contato" style="border-top:1px solid #ff8a1f;padding:32px clamp(16px,4vw,56px);display:flex;flex-wrap:wrap;justify-content:center;gap:20px 40px;font-size:15px;color:#c5cbd3"><span style="display:flex;align-items:center;gap:10px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3 21l1.6-4.8A9 9 0 1 1 8 19.5z"/><path d="M9 8c0 4 3 7 7 7l1-2-2.5-1-1 1c-1.5-.7-2.3-1.500-3-3l1-1L10.500 7z"/></svg>WhatsApp: [número]</span><span style="display:flex;align-items:center;gap:10px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.500h0"/></svg>Instagram: [@perfil]</span><span style="display:flex;align-items:center;gap:10px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.500"/></svg>[endereço]</span><span style="display:flex;align-items:center;gap:10px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>[dias e horários]</span></footer>
-</div>
+  <div class="app-shell">
+    <!-- Desktop Fixed Left Sidebar -->
+    <aside class="sidebar" aria-label="Navegação principal">
+      <button type="button" class="sidebar-brand" data-nav="menu">
+        <span class="brand-mark"><img src="img/logo_hd.png" alt="Lu Burguers"></span>
+        <span class="sidebar-brand-name" id="sidebarBrandName">Lu Burguers</span>
+      </button>
 
-<button type="button" class="btt" aria-label="Voltar ao topo">↑ Topo</button>
-<div class="mpreview" id="mobilePreview" role="dialog" aria-modal="true" aria-label="Visualização Mobile"><div class="mpreview-bar"><span>Visualização Mobile (390px)</span><button type="button" class="vbtn" id="btnCloseMobileView">✕ Voltar para Desktop</button></div><iframe class="mpreview-frame" id="mobileFrame" title="Prévia Mobile Lu Burguers"></iframe></div>
-<script>
-(()=>{
-  const menu=document.querySelector('.mnav');
-  if(menu){
-    menu.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>menu.open=false));
-    document.addEventListener('click',e=>{if(menu.open&&!menu.contains(e.target))menu.open=false;});
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu.open)menu.open=false;});
-  }
-  const header=document.querySelector('header');
-  const catNav=document.querySelector('nav[aria-label="Categorias"]');
-  const catLinks=catNav?[...catNav.querySelectorAll('a[href^="#"]')]:[];
-  const headings=catLinks.map(a=>document.querySelector(a.getAttribute('href'))).filter(Boolean);
-  const btt=document.querySelector('.btt');
-  const root=document.documentElement;
-  let activeId='';
-  function syncHeights(){
-    if(header)root.style.setProperty('--mh',header.getBoundingClientRect().height.toFixed(1)+'px');
-    if(catNav)root.style.setProperty('--ch',catNav.getBoundingClientRect().height.toFixed(1)+'px');
-  }
-  function setActive(id,scrollPill){
-    if(!id||id===activeId)return;
-    activeId=id;
-    catLinks.forEach(a=>{
-      const on=a.getAttribute('href')==='#'+id;
-      a.classList.toggle('active',on);
-      if(on&&scrollPill&&catNav&&catNav.scrollWidth>catNav.clientWidth){
-        const left=Math.max(0,a.offsetLeft-(catNav.clientWidth-a.offsetWidth)/2);
-        catNav.scrollTo({left,behavior:'smooth'});
-      }
-    });
-  }
-  function onScroll(){
-    if(btt)btt.classList.toggle('show',window.scrollY>400);
-    if(!headings.length)return;
-    const mh=header?header.getBoundingClientRect().height:0;
-    const ch=catNav?catNav.getBoundingClientRect().height:0;
-    const threshold=mh+ch+28;
-    let current=headings[0].id;
-    for(const h of headings){
-      if(h.getBoundingClientRect().top<=threshold)current=h.id;
-      else break;
-    }
-    setActive(current,true);
-  }
-  catLinks.forEach(a=>a.addEventListener('click',()=>setActive(a.getAttribute('href').slice(1),true)));
-  if(btt)btt.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
-  let ticking=false;
-  window.addEventListener('scroll',()=>{
-    if(!ticking){
-      ticking=true;
-      requestAnimationFrame(()=>{onScroll();ticking=false;});
-    }
-  },{passive:true});
-  window.addEventListener('resize',syncHeights,{passive:true});
-  window.addEventListener('load',()=>{syncHeights();onScroll();});
-  syncHeights();
-  onScroll();
-})();
-(function(){var btn=document.getElementById('btnMobileView'),box=document.getElementById('mobilePreview'),frame=document.getElementById('mobileFrame'),closeBtn=document.getElementById('btnCloseMobileView');if(window.self!==window.top){if(btn)btn.style.display='none';return;}if(!btn||!box||!frame)return;btn.addEventListener('click',function(){if(!frame.src)frame.src=location.href.split('#')[0];box.classList.add('open');document.body.style.overflow='hidden';});closeBtn.addEventListener('click',function(){box.classList.remove('open');document.body.style.overflow='';});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&box.classList.contains('open'))closeBtn.click();});})();
-</script>
-</body></html>
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item active" data-nav="menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>
+            <path d="M9 21V12h6v9"/>
+          </svg>
+          <span>Cardápio</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="orders">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="3" width="14" height="18" rx="2"/>
+            <path d="M9 8h6M9 12h6M9 16h4"/>
+          </svg>
+          <span>Pedidos</span>
+          <span class="nav-badge hidden" id="sidebarOrdersBadge">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="profile">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
+          </svg>
+          <span>Perfil</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="bag-cta" id="openBagBtn">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 7h12l1 13H5L6 7z"/>
+            <path d="M9 7a3 3 0 0 1 6 0"/>
+          </svg>
+          <span>Sacola</span>
+          <span class="bag-cta-count hidden" id="sidebarBagCount">0</span>
+        </button>
+
+        <button type="button" class="account-trigger" id="accountBtn">
+          <span class="account-avatar" id="accountAvatar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
+            </svg>
+          </span>
+          <span class="account-meta">
+            <span class="account-title" id="accountTitle">Entrar</span>
+            <span class="account-sub" id="accountSub">Peça com a sua conta</span>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Dynamic Workspace -->
+    <main class="main-content">
+      <!-- View 1: Cardápio -->
+      <section id="viewMenu" class="view-panel">
+        <div class="store-banner">
+          <img src="img/burger_solo.png" alt="Hambúrguer artesanal Lu Burguers" class="banner-burger">
+        </div>
+
+        <div class="content-wrap">
+          <div class="store-card" id="storeCard">
+            <div class="store-card-top">
+              <div class="store-identity">
+                <span class="brand-mark brand-mark-lg"><img src="img/logo_hd.png" alt="Lu Burguers"></span>
+                <div class="store-title-group">
+                  <h1 id="storeName">Lu Burguers</h1>
+                  <p class="store-subtitle" id="storeSubtitle">Cardápio ao vivo — pedido cai direto no restaurante</p>
+                </div>
+              </div>
+              <div class="rating-pill" id="storeRating">
+                <span>★ 5,0</span>
+                <span class="muted-count">(128)</span>
+              </div>
+            </div>
+
+            <div class="store-meta-row" id="storeMetaRow"></div>
+
+            <div class="promo-bar" id="storePromoBar">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/>
+              </svg>
+              <span id="storePromoText">Monte seu lanche e receba a confirmação direto no seu WhatsApp</span>
+            </div>
+
+            <!-- Collapsible Delivery/Unit Selector (Screenshot 2) -->
+            <div class="selector-box" id="unitBox">
+              <button type="button" class="selector-trigger" id="unitToggle" aria-expanded="false">
+                <span class="selector-trigger-left">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/>
+                    <circle cx="12" cy="10" r="2.5"/>
+                  </svg>
+                  <span>
+                    <span class="selector-label">Pedindo na loja</span>
+                    <span class="selector-value" id="activeUnitLabel">Unidade Principal · Lu Burguers</span>
+                  </span>
+                </span>
+                <span class="inline-action" id="unitToggleLabel">Trocar ⌄</span>
+              </button>
+              <div class="selector-dropdown hidden" id="unitDropdown"></div>
+            </div>
+
+            <!-- Collapsible Status & Opening Hours Bar -->
+            <div class="status-box is-open" id="statusBox">
+              <button type="button" class="status-trigger" id="hoursToggle" aria-expanded="false">
+                <span class="status-trigger-left">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M12 7v5l3 2"/>
+                  </svg>
+                  <span id="storeStatusText">Aberto agora</span>
+                </span>
+                <span class="status-link" id="hoursToggleLabel">Ver horários ⌄</span>
+              </button>
+              <div class="hours-list hidden" id="hoursList"></div>
+            </div>
+          </div>
+
+          <!-- Sticky Category Pills + Search -->
+          <div class="menu-toolbar" id="menuToolbar">
+            <div class="toolbar-row">
+              <div class="cat-pills" id="catPills" role="tablist" aria-label="Categorias"></div>
+              <div class="search-box">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="M21 21l-4.3-4.3"/>
+                </svg>
+                <input type="search" id="searchInput" placeholder="Buscar no cardápio" aria-label="Buscar no cardápio">
+              </div>
+            </div>
+          </div>
+
+          <!-- 2-Column Menu Sections -->
+          <div class="menu-sections" id="menuSections"></div>
+        </div>
+      </section>
+
+      <!-- View 2: Pedidos (Meus Pedidos & Painel da Loja) -->
+      <section id="viewOrders" class="view-panel hidden">
+        <div class="content-wrap">
+          <div class="page-header">
+            <div>
+              <h1>Pedidos</h1>
+              <p>Acompanhe seus pedidos e confirme recebimentos pelo WhatsApp.</p>
+            </div>
+            <div class="segmented" role="tablist">
+              <button type="button" class="seg-btn active" data-orders-tab="customer">Meus Pedidos</button>
+              <button type="button" class="seg-btn" data-orders-tab="store">
+                Painel da Loja
+                <span class="nav-badge hidden" id="storeNewCountBadge">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="ordersTabBody"></div>
+        </div>
+      </section>
+
+      <!-- View 3: Perfil -->
+      <section id="viewProfile" class="view-panel hidden">
+        <div class="content-wrap">
+          <div class="page-header">
+            <div>
+              <h1>Seu Perfil</h1>
+              <p>Seus dados ficam salvos para agilizar os próximos pedidos.</p>
+            </div>
+          </div>
+          <div id="profileBody"></div>
+        </div>
+      </section>
+
+      <!-- View 4: Entrar (Screenshot 3 Exact Clean Centered Screen) -->
+      <section id="viewAuth" class="view-panel hidden">
+        <div class="auth-view">
+          <button type="button" class="auth-close" id="authCloseBtn" aria-label="Fechar login">×</button>
+          <div class="auth-box" id="authBox"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="Navegação mobile">
+    <button type="button" class="mob-item active" data-nav="menu">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>
+        <path d="M9 21V12h6v9"/>
+      </svg>
+      <span>Cardápio</span>
+    </button>
+    <button type="button" class="mob-item" data-nav="orders">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="3" width="14" height="18" rx="2"/>
+        <path d="M9 8h6M9 12h6M9 16h4"/>
+      </svg>
+      <span>Pedidos</span>
+      <span class="mob-dot hidden" id="mobileOrdersBadge">0</span>
+    </button>
+    <button type="button" class="mob-item" data-nav="profile">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="8" r="4"/>
+        <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
+      </svg>
+      <span>Perfil</span>
+    </button>
+    <button type="button" class="mob-item mob-bag" id="mobileBagBtn">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 7h12l1 13H5L6 7z"/>
+        <path d="M9 7a3 3 0 0 1 6 0"/>
+      </svg>
+      <span>Sacola</span>
+      <span class="mob-badge hidden" id="mobileBagCount">0</span>
+    </button>
+  </nav>
+
+  <!-- Item Customization Modal -->
+  <div class="overlay hidden" id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle">
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="itemModalClose" aria-label="Fechar">×</button>
+      <div class="modal-scroll" id="itemModalBody"></div>
+      <div class="modal-foot">
+        <div class="qty-stepper">
+          <button type="button" id="itemQtyDec" aria-label="Diminuir">−</button>
+          <span id="itemQtyVal">1</span>
+          <button type="button" id="itemQtyInc" aria-label="Aumentar">+</button>
+        </div>
+        <button type="button" class="btn-primary btn-block" id="itemAddBtn">Adicionar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sacola & Checkout Slide-Over Drawer -->
+  <div class="overlay drawer-overlay hidden" id="bagDrawer" role="dialog" aria-modal="true" aria-label="Sacola de pedidos">
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <h2>Sua Sacola</h2>
+        <button type="button" class="modal-close" style="position:static" id="bagDrawerClose" aria-label="Fechar sacola">×</button>
+      </div>
+      <div class="drawer-body" id="bagDrawerBody"></div>
+    </div>
+  </div>
+
+  <!-- Order Confirmation Modal -->
+  <div class="overlay hidden" id="confirmModal" role="dialog" aria-modal="true" aria-label="Pedido enviado">
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="confirmModalClose" aria-label="Fechar">×</button>
+      <div class="modal-scroll" id="confirmModalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="menu-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
