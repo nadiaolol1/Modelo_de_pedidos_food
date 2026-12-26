@@ -131,13 +131,13 @@ function formatOrderItemsText(order) {
       const linePrice = unitKnown
         ? formatBRL(item.lineTotal)
         : 'Sob consulta';
-      let line = `• ${item.qty}x ${item.name} — ${linePrice}`;
+      let line = `• ${item.qty}x ${item.name} (${linePrice})`;
       if (Array.isArray(item.extras) && item.extras.length > 0) {
         const extraNames = item.extras.map((e) => e.name).join(', ');
-        line += `\n  Adicionais: ${extraNames}`;
+        line += `\n  ➕ ${extraNames}`;
       }
       if (item.notes) {
-        line += `\n  Obs.: ${item.notes}`;
+        line += `\n  📝 ${item.notes}`;
       }
       return line;
     })
@@ -145,74 +145,130 @@ function formatOrderItemsText(order) {
 }
 
 function buildConfirmationText(order, config, audience) {
-  const statusInfo = ORDER_STATUSES[order.status] || ORDER_STATUSES.novo;
-  const headerByStatus = {
-    novo:
-      audience === 'store'
-        ? `Novo pedido *${order.code}* na *${config.name}*!`
-        : `Olá, *${order.customer.name}*! Recebemos seu pedido *${order.code}* na *${config.name}*.`,
-    confirmado: `Olá, *${order.customer.name}*! Seu pedido *${order.code}* na *${config.name}* foi *CONFIRMADO*!`,
-    preparando: `Olá, *${order.customer.name}*! Seu pedido *${order.code}* já está *em preparo* na *${config.name}*.`,
-    saiu:
-      order.deliveryMode === 'retirada'
-        ? `Olá, *${order.customer.name}*! Seu pedido *${order.code}* está *pronto para retirada* na *${config.name}*!`
-        : `Olá, *${order.customer.name}*! Seu pedido *${order.code}* *saiu para entrega*!`,
-    concluido: `Olá, *${order.customer.name}*! Seu pedido *${order.code}* foi *concluído*. Obrigado por pedir na *${config.name}*!`,
-    cancelado: `Olá, *${order.customer.name}*, infelizmente o pedido *${order.code}* precisou ser *cancelado*. Qualquer dúvida, estamos por aqui.`,
-  };
+  const items = formatOrderItemsText(order);
+  const consultSuffix = order.hasConsultItems ? ' (+ sob consulta)' : '';
+  const totalLine =
+    order.deliveryMode === 'entrega' && order.deliveryFee > 0
+      ? `${formatBRL(order.total)}${consultSuffix} _(com entrega de ${formatBRL(order.deliveryFee)})_`
+      : order.deliveryMode === 'retirada'
+        ? `${formatBRL(order.total)}${consultSuffix} _(retirada grátis)_`
+        : `${formatBRL(order.total)}${consultSuffix}`;
 
-  const parts = [
-    headerByStatus[order.status] || headerByStatus.novo,
-    '',
-    `*Status:* ${statusInfo.label}`,
-    `*Cliente:* ${order.customer.name}`,
-    '',
-    '*Itens do pedido:*',
-    formatOrderItemsText(order),
-    '',
-  ];
-
-  const consultSuffix = order.hasConsultItems ? ' (+ itens sob consulta)' : '';
-  parts.push(`*Subtotal:* ${formatBRL(order.subtotal)}${consultSuffix}`);
-  if (order.deliveryMode === 'entrega') {
-    parts.push(`*Entrega:* ${formatBRL(order.deliveryFee)}`);
-  } else {
-    parts.push('*Modalidade:* Retirada na loja (grátis)');
-  }
-  parts.push(`*Total:* ${formatBRL(order.total)}${consultSuffix}`);
-  parts.push('');
-
-  if (order.deliveryMode === 'entrega') {
-    parts.push(`*Endereço:* ${order.address}`);
-  } else if (order.unitName) {
-    parts.push(`*Retirada em:* ${order.unitName}`);
-  }
+  const whereLine =
+    order.deliveryMode === 'entrega'
+      ? `📍 *Entrega:* ${order.address}`
+      : '🏪 *Retirada na loja* (grátis)';
 
   let payLine = PAYMENT_LABELS[order.paymentMethod] || order.paymentMethod;
   if (order.paymentMethod === 'dinheiro' && order.changeFor) {
     payLine += ` (troco para ${order.changeFor})`;
   }
-  parts.push(`*Pagamento:* ${payLine}`);
 
   const eta = order.etaMinutes
     ? `${order.etaMinutes} min`
     : order.deliveryMode === 'retirada'
       ? config.pickupTime
       : config.deliveryTime;
-  if (order.status !== 'concluido' && order.status !== 'cancelado') {
-    parts.push(`*Previsão:* ${eta}`);
+
+  const storeNoteLine = order.storeNote
+    ? `\n💬 *Recado da loja:* ${order.storeNote}`
+    : '';
+
+  if (audience === 'store') {
+    return [
+      `🍔 *Oi, ${config.name}!* Acabei de fazer um pedido (${order.code}) 😋`,
+      '',
+      `👤 *Nome:* ${order.customer.name}`,
+      '',
+      '🛍️ *Meu pedido:*',
+      items,
+      '',
+      `💰 *Total:* ${totalLine}`,
+      whereLine,
+      `💳 *Pagamento:* ${payLine}${storeNoteLine}`,
+      '',
+      'Pode confirmar pra mim? 😊',
+    ].join('\n');
   }
 
-  if (order.storeNote) {
-    parts.push(`*Observação da loja:* ${order.storeNote}`);
-  }
+  const name = order.customer.name;
+  switch (order.status) {
+    case 'confirmado':
+      return [
+        `✅ *Oi, ${name}! Pedido ${order.code} confirmado!* 🍔`,
+        '',
+        '🛍️ *Seu pedido:*',
+        items,
+        '',
+        `💰 *Total:* ${totalLine}`,
+        whereLine,
+        `💳 *Pagamento:* ${payLine}`,
+        `⏱️ *Previsão:* ${eta}${storeNoteLine}`,
+        '',
+        'Já estamos preparando tudo fresquinho pra você! Qualquer coisa é só chamar aqui 😊',
+      ].join('\n');
 
-  if (audience === 'customer' && order.status === 'novo') {
-    parts.push('');
-    parts.push('Responda *OK* por aqui para confirmar seu pedido!');
-  }
+    case 'preparando':
+      return [
+        `🔥 *Oi, ${name}!* Seu pedido *${order.code}* já foi pra chapa aqui na *${config.name}*! 🍔`,
+        '',
+        '🛍️ *Seu pedido:*',
+        items,
+        '',
+        `💰 *Total:* ${totalLine}`,
+        `⏱️ *Previsão:* ${eta}${storeNoteLine}`,
+        '',
+        'Logo mais fica prontinho! 😋',
+      ].join('\n');
 
-  return parts.join('\n');
+    case 'saiu':
+      if (order.deliveryMode === 'retirada') {
+        return [
+          `🛍️ *Oi, ${name}!* Seu pedido *${order.code}* já está prontinho pra retirada aqui na *${config.name}*! 🍔`,
+          '',
+          `💰 *Total:* ${formatBRL(order.total)}${consultSuffix} · 💳 ${payLine}${storeNoteLine}`,
+          '',
+          'Pode vir buscar quentinho! 😋',
+        ].join('\n');
+      }
+      return [
+        `🛵 *Oi, ${name}!* Seu pedido *${order.code}* acabou de sair para entrega! 🍔`,
+        '',
+        `📍 *Endereço:* ${order.address}`,
+        `💰 *Total:* ${formatBRL(order.total)}${consultSuffix} · 💳 ${payLine}${storeNoteLine}`,
+        '',
+        'Já já chega quentinho aí! 🙌',
+      ].join('\n');
+
+    case 'concluido':
+      return [
+        `🍔 *Oi, ${name}!* Seu pedido *${order.code}* foi entregue.`,
+        `Muito obrigado por pedir na *${config.name}*! Bom apetite e até a próxima! 🧡`,
+      ].join('\n');
+
+    case 'cancelado':
+      return [
+        `Oi, *${name}* 😔 Infelizmente precisamos cancelar o pedido *${order.code}*.`,
+        'Se quiser refazer ou tirar alguma dúvida, é só chamar a gente por aqui! 🍔',
+      ].join('\n');
+
+    case 'novo':
+    default:
+      return [
+        `🍔 *Oi, ${name}!* Tudo bem?`,
+        `Recebemos seu pedido *${order.code}* aqui na *${config.name}*! 🙌`,
+        '',
+        '🛍️ *Seu pedido:*',
+        items,
+        '',
+        `💰 *Total:* ${totalLine}`,
+        whereLine,
+        `💳 *Pagamento:* ${payLine}`,
+        `⏱️ *Previsão:* ${eta}${storeNoteLine}`,
+        '',
+        'Tá tudo certinho? É só confirmar aqui pra gente já mandar pra chapa! 🔥',
+      ].join('\n');
+  }
 }
 
 function buildWhatsAppData(order, config) {

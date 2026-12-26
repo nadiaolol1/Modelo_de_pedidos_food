@@ -1,18 +1,21 @@
 :root {
-  --bg: #faf8f6;
+  --bg: #f9f5ef;
   --surface: #ffffff;
-  --surface-soft: #f7f3ef;
-  --surface-cream: #fbf7f3;
-  --border: #eee8e3;
-  --border-strong: #ded6cf;
-  --ink: #1a1715;
-  --ink-soft: #3a3531;
-  --muted: #766e68;
-  --brand: #f27405;
-  --brand-bright: #ff8a1f;
-  --brand-hover: #d86400;
-  --brand-soft: #fff2e6;
-  --brand-text: #c95b00;
+  --surface-soft: #f4ece2;
+  --surface-cream: #faf4ec;
+  --border: #e9dfd3;
+  --border-strong: #d9cbbd;
+  --ink: #181513;
+  --ink-soft: #3a322c;
+  --muted: #75695f;
+  --brand: #e86614;
+  --brand-bright: #f5821f;
+  --brand-hover: #c9540b;
+  --brand-soft: #fff1e3;
+  --brand-text: #bf4e08;
+  --gold-bg: #fff6df;
+  --gold-text: #9a6507;
+  --gold-border: #f3d486;
   --ok-bg: #eaf7ef;
   --ok-text: #166534;
   --err-bg: #fdeceb;
@@ -27,9 +30,9 @@
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 20px;
-  --shadow-card: 0 12px 34px rgba(26, 20, 15, 0.08);
-  --shadow-sm: 0 2px 10px rgba(26, 20, 15, 0.04);
-  --shadow-float: 0 8px 22px rgba(242, 116, 5, 0.28);
+  --shadow-card: 0 12px 34px rgba(24, 21, 19, 0.09);
+  --shadow-sm: 0 2px 10px rgba(24, 21, 19, 0.04);
+  --shadow-float: 0 8px 22px rgba(232, 102, 20, 0.28);
 }
 
 *,
@@ -104,7 +107,8 @@ a {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: #1b1410;
+  background: #181513;
+  border: 2px solid var(--brand);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -124,17 +128,14 @@ a {
   height: 56px;
   border-radius: 14px;
   padding: 5px;
-  background: #fff2e6;
-  border: 1px solid #ffe0c2;
-}
-
-.brand-mark-lg img {
-  filter: invert(1) brightness(0.15) contrast(1.4);
+  background: #181513;
+  border: 2px solid var(--brand);
+  box-shadow: 0 4px 12px rgba(24, 21, 19, 0.16);
 }
 
 .brand-mark-dark {
-  background: #1b1410;
-  border: 0;
+  background: #181513;
+  border: 2px solid var(--brand);
 }
 
 .brand-mark-dark img {
@@ -321,17 +322,18 @@ a {
   min-height: 100vh;
 }
 
-/* Hero Banner (Matching Reference Dark Top Band) */
+/* Real Physical Space Hero Banner */
 .store-banner {
   position: relative;
-  height: 158px;
+  height: 184px;
   background:
-    radial-gradient(circle at 50% 62%, rgba(242, 116, 5, 0.34), transparent 46%),
-    linear-gradient(135deg, #1b0a02 0%, #4d1f04 52%, #7d3306 100%);
+    linear-gradient(180deg, rgba(20, 15, 12, 0.36) 0%, rgba(20, 15, 12, 0.78) 100%),
+    url('img/salao.jpg') center 42% / cover no-repeat;
+  border-bottom: 3px solid var(--brand);
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 16px;
+  padding-top: 20px;
   overflow: hidden;
 }
 
@@ -339,17 +341,43 @@ a {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, transparent 50%, rgba(16, 6, 2, 0.38) 100%);
+  background: radial-gradient(circle at 50% 45%, rgba(232, 102, 20, 0.14), transparent 58%);
   pointer-events: none;
 }
 
-.banner-burger {
+.banner-badge {
   position: relative;
   z-index: 1;
-  height: 92px;
-  width: auto;
-  object-fit: contain;
-  filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.55));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(24, 21, 19, 0.76);
+  border: 1px solid rgba(242, 179, 44, 0.58);
+  color: #fce3a6;
+  font-family: 'Oswald', 'Inter', sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.since-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold-bg);
+  border: 1px solid var(--gold-border);
+  color: var(--gold-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  vertical-align: middle;
 }
 
 .content-wrap {
@@ -393,10 +421,23 @@ a {
 
 .store-title-group h1 {
   margin: 0;
-  font-size: 20px;
+  font-family: 'Oswald', 'Inter', sans-serif;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
   color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.store-card-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .store-subtitle {
@@ -485,6 +526,12 @@ a {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1;
+}
+
+.selector-trigger-left > span {
+  min-width: 0;
+  flex: 1;
 }
 
 .selector-trigger-left svg {
@@ -503,9 +550,9 @@ a {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .inline-action {
@@ -750,10 +797,161 @@ a {
 
 .menu-section-title {
   margin: 0 0 12px;
-  font-size: 17px;
+  font-family: 'Oswald', 'Inter', sans-serif;
+  font-size: 20px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
   color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-section-title::before {
+  content: '';
+  display: inline-block;
+  width: 4px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--brand);
+}
+
+/* Collapsible Physical Space Mini Gallery */
+.space-box {
+  border-radius: 12px;
+  background: var(--surface-cream);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.space-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.space-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.space-toggle-left svg {
+  color: var(--brand);
+  flex: none;
+}
+
+.space-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border);
+  background: #fffdfb;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.space-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.space-photo {
+  margin: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.space-photo img {
+  display: block;
+  width: 100%;
+  height: 108px;
+  object-fit: cover;
+}
+
+.space-photo figcaption {
+  padding: 6px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.space-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.space-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+a.space-chip:hover {
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+
+/* Simple Store Footer */
+.store-footer {
+  margin-top: 32px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--brand);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.store-footer strong {
+  color: var(--ink);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.footer-links a,
+.footer-links span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.footer-links a:hover {
+  color: var(--brand-text);
 }
 
 .products-grid {
@@ -1733,8 +1931,90 @@ a {
   pointer-events: none;
 }
 
+/* Mobile Preview Overlay (Desktop only) */
+.mpreview {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(20, 15, 12, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 16px;
+}
+
+.mpreview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 16px;
+  color: #f9f5ef;
+}
+
+.mpreview-title {
+  font-family: 'Oswald', 'Inter', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fce3a6;
+}
+
+.mpreview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mpreview-size {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f9f5ef;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mpreview-size.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.mpreview-device {
+  width: 390px;
+  max-width: 100%;
+  height: min(820px, calc(100vh - 96px));
+  border: 8px solid #181513;
+  border-radius: 34px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  background: var(--bg);
+  transition: width 0.2s ease;
+}
+
+.mpreview-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: var(--bg);
+}
+
 /* Mobile Layout */
 @media (max-width: 768px) {
+  .mobile-view-btn {
+    display: none !important;
+  }
+
   .sidebar {
     display: none;
   }
@@ -1745,11 +2025,33 @@ a {
   }
 
   .store-banner {
-    height: 132px;
+    height: 148px;
+    padding-top: 16px;
   }
 
-  .banner-burger {
-    height: 76px;
+  .banner-badge {
+    font-size: 11px;
+    padding: 5px 12px;
+  }
+
+  .space-gallery {
+    grid-template-columns: repeat(3, minmax(112px, 1fr));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .space-gallery::-webkit-scrollbar {
+    display: none;
+  }
+
+  .space-photo img {
+    height: 82px;
+  }
+
+  .store-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
   }
 
   .content-wrap {

@@ -8,23 +8,26 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   const DEFAULT_STORE_CONFIG = {
     name: 'Lu Burguers',
-    subtitle: 'Cardápio ao vivo — pedido cai direto no restaurante',
-    whatsapp: '',
+    since: 'Desde 2001',
+    subtitle: 'Desde 2001 · Lanches artesanais feitos na hora',
+    whatsapp: '12991117359',
+    phoneLandline: '(12) 3642-3203',
     instagram: '@luburguers',
+    facebook: '/LuBurguersPinda',
     rating: '5,0',
     reviewCount: 128,
     deliveryTime: '30–50 min',
     pickupTime: '15–25 min',
     deliveryFee: 5,
-    promoText: 'Monte seu lanche e receba a confirmação direto no seu WhatsApp',
+    promoText: 'Desde 2001 em Pinda · Peça pelo cardápio e confirme direto no WhatsApp!',
     statusMode: 'open',
     activeUnitId: 'principal',
     units: [
       {
         id: 'principal',
-        name: 'Unidade Principal',
-        city: 'Lu Burguers',
-        address: 'Configure o endereço no Painel da Loja',
+        name: 'Lu Burguers · Pindamonhangaba',
+        city: 'Pindamonhangaba - SP',
+        address: 'Disk Lanches (12) 3642-3203 · WhatsApp (12) 99111-7359',
       },
     ],
     hours: [
