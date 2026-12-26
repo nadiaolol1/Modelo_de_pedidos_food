@@ -1,88 +1,160 @@
-# Guia de Colaboração — `food01`
+# Guia de Colaboração — Lu Burguers (`food01`)
 
-Este repositório é mantido em dupla. Siga este fluxo para manter o histórico organizado e evitar conflitos ao atualizar o projeto.
+Este guia define como **nadiaolol1** e **isaacmotta932-max** atualizam o repositório de forma organizada, segura e sem perder alterações uma da outra.
 
-## 1. Acesso ao repositório (para a parceira)
+## Regra principal (GitHub Flow)
 
-Antes de tudo, quem é dona do repositório (`nadiaolol1`) precisa adicionar a parceira no GitHub:
+> **Nunca envie commits direto para a branch `main`.**
+> Toda atualização entra por meio de uma **branch separada + Pull Request (PR)** revisado antes do merge.
 
-1. Acesse o repositório no GitHub: `https://github.com/nadiaolol1/food01`
-2. Vá em **Settings** → **Collaborators** → **Add people**
-3. Digite o usuário ou e-mail do GitHub da parceira e envie o convite
-4. A parceira precisa **aceitar o convite** (no e-mail ou nas notificações do GitHub)
+Assim, a `main` fica sempre estável e fácil de acompanhar.
 
-Depois de aceitar, ela pode clonar o repositório na máquina dela:
+---
 
-```powershell
+## Configuração inicial (apenas uma vez por computador)
+
+1. Clone o repositório via HTTPS:
+
+```bash
 git clone https://github.com/nadiaolol1/food01.git
 cd food01
 ```
 
-E configurar o nome e e-mail dela no Git (uma única vez):
+2. Configure seu nome e e-mail do Git (substitua pelos seus dados do GitHub):
 
-```powershell
-git config --global user.name "usuario-dela"
-git config --global user.email "email-dela@exemplo.com"
+```bash
+git config --global user.name "seu-usuario-github"
+git config --global user.email "seu-email@exemplo.com"
+```
+
+3. (Opcional, recomendado) Faça o Git limpar automaticamente branches remotas já removidas:
+
+```bash
+git config fetch.prune true
+```
+
+> **Dica de autenticação:** você pode usar o [GitHub CLI (`gh`)](https://cli.github.com/) (`gh auth login` e depois `gh auth setup-git`) ou o Git Credential Manager para autenticar via HTTPS sem precisar configurar chave SSH.
+
+---
+
+## Passo a passo para fazer uma atualização
+
+### 1. Atualize a `main` local antes de começar
+
+```bash
+git switch main
+git pull origin main
+```
+
+### 2. Crie uma branch para a tarefa
+
+Use um nome curto e descritivo seguindo o padrão `<tipo>/<descricao-curta>`:
+
+```bash
+git switch -c feat/novo-lanche-xtudo
+```
+
+### 3. Faça as alterações, confira e commite
+
+Edite os arquivos, teste `index.html` no navegador (desktop e mobile) e depois confira o que mudou:
+
+```bash
+git status
+git diff
+```
+
+Adicione apenas os arquivos da sua tarefa e crie o commit:
+
+```bash
+git add index.html img/xtudo.jpg
+git commit -m "feat: adiciona lanche X-Tudo no cardápio"
+```
+
+### 4. Envie a branch para o GitHub
+
+```bash
+git push -u origin feat/novo-lanche-xtudo
+```
+
+### 5. Abra um Pull Request no GitHub
+
+1. Acesse o repositório no GitHub e clique em **Compare & pull request** (base: `main`).
+2. Preencha o template automático explicando o que mudou e como testar.
+3. Peça revisão/aprovação da outra pessoa em **Reviewers** antes de fazer o merge.
+4. Após aprovado, clique em **Merge pull request** e depois em **Delete branch** para manter o repositório limpo.
+
+### 6. Sincronize seu computador após o merge
+
+```bash
+git switch main
+git pull origin main
+git branch -d feat/novo-lanche-xtudo
 ```
 
 ---
 
-## 2. Fluxo diário para atualizar o site
+## Padrão de nomes de branches
 
-Sempre siga essa ordem para não sobrescrever o trabalho da outra pessoa:
-
-1. **Baixe as atualizações mais recentes antes de começar:**
-   ```powershell
-   git pull --rebase origin main
-   ```
-2. **Faça suas modificações** nos arquivos (`index.html`, imagens em `img/`, etc.).
-3. **Confira o que foi alterado:**
-   ```powershell
-   git status
-   ```
-4. **Adicione e crie um commit com mensagem clara:**
-   ```powershell
-   git add .
-   git commit -m "feat: descrição curta do que foi feito"
-   ```
-5. **Envie para o GitHub:**
-   ```powershell
-   git push origin main
-   ```
-
-> **Dica:** Para mudanças maiores (ex.: reformular uma seção inteira), crie uma branch separada antes de editar:
-> ```powershell
-> git checkout -b feat/nome-da-melhoria
-> ```
-> Depois suba com `git push -u origin feat/nome-da-melhoria` e faça o **Pull Request** no GitHub para revisar antes de juntar na `main`.
+| Prefixo | Quando usar | Exemplo |
+| --- | --- | --- |
+| `feat/` | Novo item, seção ou funcionalidade | `feat/novo-lanche-xtudo` |
+| `fix/` | Correção de preço, texto, link ou imagem | `fix/preco-xbacon` |
+| `style/` | Ajuste visual / CSS sem mudar conteúdo | `style/espacamento-menu-mobile` |
+| `docs/` | Alteração em documentação | `docs/atualiza-readme-contato` |
+| `chore/` | Organização, configuração ou manutenção | `chore/otimiza-imagens` |
 
 ---
 
-## 3. Padrão de mensagens de commit
+## Padrão de mensagens de commit (Conventional Commits)
 
-Use prefixos curtos para facilitar o histórico:
+Seguimos o formato `<tipo>: <resumo curto no imperativo>`:
 
-- `feat:` — nova funcionalidade, novo item no cardápio ou nova seção
-- `fix:` — correção de erro visual, link quebrado ou preço errado
-- `style:` — ajustes de cores, fontes, espaçamento ou layout
-- `docs:` — atualização de `README.md` ou documentação
-- `chore:` — organização de arquivos, imagens ou configurações
-
-**Exemplos:**
-- `feat: adiciona novos sabores na seção Gourmet`
-- `fix: corrige botão Pedir no layout mobile`
-- `style: ajusta espaçamento do rodapé`
+- `feat: adiciona categoria de combos`
+- `fix: corrige preço do X-Bacon`
+- `style: melhora alinhamento dos cards no celular`
+- `docs: atualiza horário de funcionamento no README`
+- `chore: adiciona template de Pull Request e .gitignore`
 
 ---
 
-## 4. Se der conflito ao dar `git push`
+## Como evitar conflitos trabalhando em dupla
 
-Se o Git avisar que o remoto tem alterações novas (`Updates were rejected`):
+Como hoje todo o site fica concentrado em um único arquivo (`index.html`), dois cuidados evitam quase todos os conflitos:
 
-1. Rode `git pull --rebase origin main`
-2. Se aparecer conflito em algum arquivo, resolva escolhendo o código final desejado, depois rode:
-   ```powershell
-   git add .
-   git rebase --continue
-   git push origin main
-   ```
+1. **Combinem quem edita cada seção antes de começar** (por exemplo: uma pessoa altera preços/itens do `#cardapio` enquanto a outra ajusta estilos, `#sobre` ou `#contato`).
+2. **Façam Pull Requests pequenos e frequentes**, em vez de acumular muitas mudanças em uma mesma branch.
+
+### Se acontecer um conflito no merge
+
+Dentro da sua branch de trabalho, traga as novidades da `main`:
+
+```bash
+git fetch origin
+git merge origin/main
+```
+
+1. Abra os arquivos marcados com conflito e escolha/combine as linhas corretas (remova os marcadores `<<<<<<<`, `=======` e `>>>>>>>`).
+2. Salve e teste o `index.html` no navegador.
+3. Finalize o merge e envie de volta para a sua branch:
+
+```bash
+git add .
+git commit -m "chore: resolve conflito com a branch main"
+git push
+```
+
+O Pull Request no GitHub será atualizado automaticamente.
+
+---
+
+## Proteção da branch `main` (para a administradora `nadiaolol1`)
+
+Para garantir que ninguém faça `push` direto na `main` por engano, a dona do repositório pode ativar a proteção no GitHub:
+
+1. Abra o repositório `nadiaolol1/food01` → **Settings**.
+2. Vá em **Branches** (ou **Rules → Rulesets** → **New ruleset → New branch ruleset**).
+3. Crie uma regra para a branch `main` (no Ruleset, defina *Target branches* como `main` e *Enforcement status* como `Active`).
+4. Marque **Require a pull request before merging**.
+5. (Opcional, recomendado) Marque **Require approvals** e defina **1** aprovação.
+   - *Nota:* com 1 aprovação obrigatória, uma pessoa sempre precisa aprovar o PR da outra antes do merge.
+6. Salve as alterações (**Save changes** / **Create**).

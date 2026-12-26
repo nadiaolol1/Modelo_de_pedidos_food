@@ -1,15 +1,24 @@
 # Sistema operacional
 .DS_Store
+._*
 Thumbs.db
-desktop.ini
+ehthumbs.db
+Desktop.ini
 
-# Editores / IDEs
-.vscode/
+# Editores e IDEs
+.vscode/*
+!.vscode/extensions.json
 .idea/
 *.swp
 *.swo
+*~
 
-# Arquivos temporários e logs
+# Logs, temporários e variáveis de ambiente
 *.log
 *.tmp
 *.bak
+.env
+.env.local
+
+# Dependências (caso sejam adicionadas futuramente)
+node_modules/
