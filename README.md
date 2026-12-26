@@ -2,9 +2,23 @@
 
 Sistema completo de pedidos da hamburgueria **Lu Burguers**, com cardápio digital interativo, painel de pedidos recebidos, backend em **Node.js** sem dependências externas e confirmação de pedidos via **WhatsApp**.
 
-## Como Rodar Localmente
+## Acesso Online (GitHub Pages)
 
-É necessário ter o **Node.js** instalado (sem `npm install`):
+O projeto funciona **100% online no GitHub Pages** (sem servidor externo) em:
+
+`https://nadiaolol1.github.io/Modelo_de_pedidos_food/`
+
+No modo online, o site detecta automaticamente que está no GitHub Pages, envia os pedidos prontos direto para o WhatsApp da **Lu Burguers** (`(12) 99111-7359`) e salva os pedidos feitos no próprio dispositivo em **Meus Pedidos / Painel da Loja**. Toda atualização enviada para a branch `main` publica automaticamente em ~1 minuto.
+
+### Como ativar uma única vez (para a administradora `nadiaolol1`)
+
+1. Abra `https://github.com/nadiaolol1/Modelo_de_pedidos_food/settings/pages`
+2. Em **Source**, escolha **Deploy from a branch**
+3. Em **Branch**, selecione **`main`** e pasta **`/ (root)`**, e clique em **Save**
+
+## Como Rodar Localmente (com Servidor Node.js)
+
+Quando quiser usar a API local centralizada (`data/orders.json` + painel compartilhado na rede local), é necessário ter o **Node.js** instalado (sem `npm install`):
 
 ```bash
 npm start
@@ -46,6 +60,7 @@ food01/
 ├── .editorconfig                 # Padrão de formatação entre editores
 ├── .gitattributes                # Normalização de quebras de linha (LF) e binários
 ├── .gitignore                    # Ignora arquivos temporários e data/
+├── .nojekyll                     # Publicação direta no GitHub Pages sem Jekyll
 ├── CHANGELOG.md                  # Histórico de alterações do projeto
 ├── CONTRIBUTING.md               # Guia de colaboração em dupla (GitHub Flow)
 ├── README.md

@@ -8,6 +8,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ### Adicionado
 
+- Compatibilidade completa com hospedagem no **GitHub Pages** (`.nojekyll`, detecção automática de modo estático em `*.github.io` / `?mode=static` com envio direto ao WhatsApp da loja e fallback em `localStorage`, além de aviso discreto no **Painel da Loja**).
+- Lógica compartilhada de cálculo de pedidos e mensagens humanizadas do WhatsApp centralizada em `menu-data.js` (reutilizada tanto por `server.js` quanto pelo navegador).
 - Identidade visual inspirada no espaço físico da **Lu Burguers**: fotos reais em `img/` (`salao.jpg`, `trailer.jpg`, `geladeiras.jpg`), banner do salão com borda terracota, selo **Desde 2001 · Pindamonhangaba**, galeria retrátil **"Conheça nosso espaço"** e contatos reais (`(12) 99111-7359`, `(12) 3642-3203`, `@luburguers`, `/LuBurguersPinda`).
 - Botão **Ver Mobile** na barra lateral desktop com prévia interativa em moldura de celular (`390px` / `360px`).
 - Sistema completo de pedidos **Lu Burguers** com backend Node.js sem dependências externas (`server.js`, `package.json`, `menu-data.js`), API REST (`/api/config`, `/api/orders`, `/api/health`) e persistência local em `data/` (ignorado pelo Git).
@@ -21,6 +23,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ### Alterado
 
+- Card da loja mais limpo e enxuto: removido o selo `DESDE 2001` ao lado do título e a repetição no subtítulo, faixa promocional oculta por padrão (exibida apenas se preenchida nas configurações), endereço fixo sem botão **"Trocar"** e título **`LU BURGUERS`** ajustado para 1 linha no mobile.
 - Mensagens de WhatsApp humanizadas com emotes (removendo `*Status:* Novo` e textos robotizados) e mantendo apenas as informações essenciais do pedido; status inicial exibido como **"Aguardando confirmação"** em **Meus Pedidos**.
 - `README.md` atualizado com a nova estrutura do repositório e resumo do fluxo de atualização em dupla.
 

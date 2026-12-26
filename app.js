@@ -5,6 +5,8 @@
     ADDONS,
     MENU_ITEMS,
     ORDER_STATUSES,
+    decorateOrder,
+    buildOrderRecord,
   } = window.LU_MENU_DATA;
 
   const MENU_MAP = new Map(MENU_ITEMS.map((item) => [item.id, item]));
@@ -14,6 +16,8 @@
     bag: 'lu_burguers_bag_v1',
     user: 'lu_burguers_user_v1',
     mode: 'lu_burguers_mode_v1',
+    orders: 'lu_burguers_orders_v1',
+    config: 'lu_burguers_config_v1',
   };
 
   function readStorage(key, fallback) {
@@ -39,6 +43,7 @@
     ordersTab: 'customer',
     storeFilter: 'all',
     config: { ...DEFAULT_STORE_CONFIG },
+    backendMode: 'checking',
     orders: [],
     bag: readStorage(STORAGE_KEYS.bag, []),
     user: readStorage(STORAGE_KEYS.user, null),
@@ -166,9 +171,154 @@
     return data;
   }
 
+  function getLocalConfig() {
+    const saved = readStorage(STORAGE_KEYS.config, {});
+    const units =
+      Array.isArray(saved.units) && saved.units.length > 0
+        ? saved.units
+        : DEFAULT_STORE_CONFIG.units;
+    const activeUnitId = units.some((u) => u.id === saved.activeUnitId)
+      ? saved.activeUnitId
+      : units[0].id;
+    return {
+      ...DEFAULT_STORE_CONFIG,
+      ...saved,
+      units,
+      activeUnitId,
+      hours:
+        Array.isArray(saved.hours) && saved.hours.length === 7
+          ? saved.hours
+          : DEFAULT_STORE_CONFIG.hours,
+    };
+  }
+
+  function getLocalOrders() {
+    const list = readStorage(STORAGE_KEYS.orders, []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function detectBackendMode() {
+    const params = new URLSearchParams(location.search);
+    if (
+      params.get('mode') === 'static' ||
+      location.hostname.endsWith('.github.io') ||
+      location.protocol === 'file:'
+    ) {
+      state.backendMode = 'static';
+      return 'static';
+    }
+    try {
+      const res = await fetch('api/health', { cache: 'no-store' });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const json = await res.json().catch(() => null);
+        if (json && json.ok === true) {
+          state.backendMode = 'api';
+          return 'api';
+        }
+      }
+    } catch {
+      // fall back cleanly to static mode
+    }
+    state.backendMode = 'static';
+    return 'static';
+  }
+
+  const storeService = {
+    async getConfig() {
+      if (state.backendMode === 'api') return apiFetch('api/config');
+      return getLocalConfig();
+    },
+    async saveConfig(payload) {
+      if (state.backendMode === 'api') {
+        return apiFetch('api/config', {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      }
+      const cur = getLocalConfig();
+      const next = {
+        ...cur,
+        whatsapp: payload.whatsapp !== undefined ? payload.whatsapp : cur.whatsapp,
+        deliveryFee:
+          payload.deliveryFee !== undefined ? payload.deliveryFee : cur.deliveryFee,
+        deliveryTime:
+          payload.deliveryTime !== undefined ? payload.deliveryTime : cur.deliveryTime,
+        pickupTime:
+          payload.pickupTime !== undefined ? payload.pickupTime : cur.pickupTime,
+        statusMode: payload.statusMode || cur.statusMode,
+        promoText: payload.promoText !== undefined ? payload.promoText : cur.promoText,
+        units: payload.unit
+          ? cur.units.map((u) =>
+              u.id === cur.activeUnitId
+                ? {
+                    ...u,
+                    name: payload.unit.name || u.name,
+                    address: payload.unit.address || u.address,
+                  }
+                : u
+            )
+          : cur.units,
+      };
+      writeStorage(STORAGE_KEYS.config, next);
+      return next;
+    },
+    async listOrders() {
+      if (state.backendMode === 'api') return apiFetch('api/orders');
+      const cfg = getLocalConfig();
+      return getLocalOrders().map((o) => decorateOrder(o, cfg));
+    },
+    async createOrder(payload) {
+      if (state.backendMode === 'api') {
+        return apiFetch('api/orders', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+      const cfg = getLocalConfig();
+      const list = getLocalOrders();
+      const order = buildOrderRecord(payload, cfg, list);
+      list.unshift(order);
+      writeStorage(STORAGE_KEYS.orders, list);
+      return decorateOrder(order, cfg);
+    },
+    async updateOrder(orderId, patch) {
+      if (state.backendMode === 'api') {
+        return apiFetch(`api/orders/${encodeURIComponent(orderId)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        });
+      }
+      const cfg = getLocalConfig();
+      const list = getLocalOrders();
+      const idx = list.findIndex((o) => o.id === orderId);
+      if (idx === -1) throw new Error('Pedido não encontrado.');
+      const next = {
+        ...list[idx],
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      list[idx] = next;
+      writeStorage(STORAGE_KEYS.orders, list);
+      return decorateOrder(next, cfg);
+    },
+    async deleteOrder(orderId) {
+      if (state.backendMode === 'api') {
+        return apiFetch(`api/orders/${encodeURIComponent(orderId)}`, {
+          method: 'DELETE',
+        });
+      }
+      const list = getLocalOrders();
+      const next = list.filter((o) => o.id !== orderId);
+      if (next.length === list.length) throw new Error('Pedido não encontrado.');
+      writeStorage(STORAGE_KEYS.orders, next);
+      return { ok: true };
+    },
+  };
+
   async function loadConfig() {
     try {
-      state.config = await apiFetch('/api/config');
+      state.config = await storeService.getConfig();
     } catch {
       // keep defaults if server offline momentarily
     }
@@ -177,7 +327,7 @@
 
   async function loadOrders() {
     try {
-      state.orders = await apiFetch('/api/orders');
+      state.orders = await storeService.listOrders();
     } catch {
       // ignore transient errors
     }
@@ -273,16 +423,20 @@
   function renderStoreHeader() {
     document.getElementById('sidebarBrandName').textContent = state.config.name;
     document.getElementById('storeName').textContent = state.config.name;
-    const sinceEl = document.getElementById('storeSince');
-    if (sinceEl) sinceEl.textContent = state.config.since || 'Desde 2001';
     const badgeEl = document.getElementById('bannerBadge');
-    const unitForBadge = getActiveUnit();
+    const unit = getActiveUnit();
     if (badgeEl) {
-      badgeEl.textContent = `${state.config.since || 'Desde 2001'} · ${(unitForBadge.city || 'Pindamonhangaba').replace(/\s*-\s*SP$/i, '')}`;
+      badgeEl.textContent = `${state.config.since || 'Desde 2001'} · ${(unit.city || 'Pindamonhangaba').replace(/\s*-\s*SP$/i, '')}`;
     }
     document.getElementById('storeSubtitle').textContent = state.config.subtitle;
     document.getElementById('storeRating').innerHTML = `<span>★ ${escapeHtml(state.config.rating)}</span><span class="muted-count">(${escapeHtml(state.config.reviewCount)})</span>`;
-    document.getElementById('storePromoText').textContent = state.config.promoText;
+
+    const promoText = String(state.config.promoText || '').trim();
+    const promoBar = document.getElementById('storePromoBar');
+    if (promoBar) {
+      promoBar.classList.toggle('hidden', !promoText);
+      document.getElementById('storePromoText').textContent = promoText;
+    }
 
     document.getElementById('storeMetaRow').innerHTML = `
       <span class="meta-item">
@@ -299,32 +453,10 @@
       </span>
     `;
 
-    const unit = getActiveUnit();
-    const modeLabel =
-      state.deliveryMode === 'retirada' ? 'Retirada na loja' : 'Entrega';
-    document.getElementById('activeUnitLabel').textContent = `${unit.name} · ${modeLabel}`;
-
-    const unitDropdown = document.getElementById('unitDropdown');
-    unitDropdown.classList.toggle('hidden', !state.unitOpen);
-    document.getElementById('unitToggle').setAttribute('aria-expanded', String(state.unitOpen));
-    document.getElementById('unitToggleLabel').textContent = state.unitOpen ? 'Trocar ⌃' : 'Trocar ⌄';
-
-    unitDropdown.innerHTML = `
-      <button type="button" class="selector-option" data-set-mode="entrega">
-        <span>
-          <span class="selector-option-title">Entrega no endereço</span>
-          <span class="selector-option-sub">${escapeHtml(unit.name)} · ${escapeHtml(state.config.deliveryTime)} · taxa ${escapeHtml(formatBRL(state.config.deliveryFee))}</span>
-        </span>
-        <span class="selector-check">${state.deliveryMode === 'entrega' ? '✓' : ''}</span>
-      </button>
-      <button type="button" class="selector-option" data-set-mode="retirada">
-        <span>
-          <span class="selector-option-title">Retirar na loja (${escapeHtml(unit.name)})</span>
-          <span class="selector-option-sub">${escapeHtml(unit.address)} · ${escapeHtml(state.config.pickupTime)} · grátis</span>
-        </span>
-        <span class="selector-check">${state.deliveryMode === 'retirada' ? '✓' : ''}</span>
-      </button>
-    `;
+    const addrEl = document.getElementById('storeAddressText');
+    if (addrEl) {
+      addrEl.textContent = unit.address || unit.city || 'Pindamonhangaba - SP';
+    }
 
     const open = isStoreOpenNow();
     const statusBox = document.getElementById('statusBox');
@@ -504,8 +636,9 @@
 
   function startPolling() {
     stopPolling();
+    if (state.backendMode !== 'api') return;
     pollTimer = setInterval(() => {
-      if (state.view === 'orders' && !document.hidden) {
+      if (state.view === 'orders' && state.backendMode === 'api' && !document.hidden) {
         loadOrders();
       }
     }, 10000);
@@ -817,21 +950,18 @@
     renderBagDrawer();
 
     try {
-      const order = await apiFetch('/api/orders', {
-        method: 'POST',
-        body: JSON.stringify({
-          customer: { name, phone: phoneDigits },
-          deliveryMode: state.deliveryMode,
-          address,
-          paymentMethod: state.checkoutPayment,
-          changeFor,
-          items: state.bag.map((b) => ({
-            id: b.id,
-            qty: b.qty,
-            extraIds: b.extraIds || [],
-            notes: b.notes || '',
-          })),
-        }),
+      const order = await storeService.createOrder({
+        customer: { name, phone: phoneDigits },
+        deliveryMode: state.deliveryMode,
+        address,
+        paymentMethod: state.checkoutPayment,
+        changeFor,
+        items: state.bag.map((b) => ({
+          id: b.id,
+          qty: b.qty,
+          extraIds: b.extraIds || [],
+          notes: b.notes || '',
+        })),
       });
 
       // Remember customer details for future orders
@@ -1057,7 +1187,15 @@
         ? state.orders
         : state.orders.filter((o) => o.status === state.storeFilter);
 
+    const staticNotice =
+      state.backendMode === 'static'
+        ? `<div class="promo-bar" style="margin-bottom:14px;background:var(--gold-bg);color:var(--gold-text);border:1px solid var(--gold-border)">
+            <span>Modo online (GitHub Pages): os pedidos chegam direto no WhatsApp da loja${state.config.whatsapp ? ` (+55 ${escapeHtml(formatBrPhone(state.config.whatsapp))})` : ''}. Este painel mostra os pedidos feitos neste dispositivo.</span>
+          </div>`
+        : '';
+
     body.innerHTML = `
+      ${staticNotice}
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">Novos</div>
@@ -1119,8 +1257,8 @@
               <input type="text" id="stUnitAddr" value="${escapeHtml(unit.address)}">
             </div>
             <div class="field full">
-              <label for="stPromo">Mensagem de destaque (faixa verde)</label>
-              <input type="text" id="stPromo" value="${escapeHtml(state.config.promoText)}">
+              <label for="stPromo">Mensagem de destaque (opcional)</label>
+              <input type="text" id="stPromo" placeholder="Opcional — deixe vazio para ocultar a faixa" value="${escapeHtml(state.config.promoText)}">
             </div>
             <div class="full" style="display:flex;justify-content:flex-end;gap:8px">
               <button type="submit" class="btn-primary btn-sm">Salvar configurações</button>
@@ -1300,20 +1438,6 @@
       return;
     }
 
-    const modeOpt = e.target.closest('[data-set-mode]');
-    if (modeOpt) {
-      state.deliveryMode = modeOpt.dataset.setMode;
-      writeStorage(STORAGE_KEYS.mode, state.deliveryMode);
-      state.unitOpen = false;
-      renderStoreHeader();
-      showToast(
-        state.deliveryMode === 'retirada'
-          ? 'Modo alterado para Retirada na loja.'
-          : 'Modo alterado para Entrega.'
-      );
-      return;
-    }
-
     const ordersTabBtn = e.target.closest('[data-orders-tab]');
     if (ordersTabBtn) {
       state.ordersTab = ordersTabBtn.dataset.ordersTab;
@@ -1371,10 +1495,7 @@
     if (statusBtn) {
       const [orderId, newStatus] = statusBtn.dataset.setStatus.split('|');
       try {
-        await apiFetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: newStatus }),
-        });
+        await storeService.updateOrder(orderId, { status: newStatus });
         showToast(`Status atualizado para "${ORDER_STATUSES[newStatus]?.label || newStatus}".`);
         await loadOrders();
       } catch (err) {
@@ -1398,7 +1519,7 @@
         return;
       }
       try {
-        await apiFetch(`/api/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await storeService.deleteOrder(id);
         state.pendingDeleteId = '';
         showToast('Pedido excluído.');
         await loadOrders();
@@ -1590,10 +1711,7 @@
             address: (document.getElementById('stUnitAddr')?.value || '').trim(),
           },
         };
-        state.config = await apiFetch('/api/config', {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
+        state.config = await storeService.saveConfig(payload);
         renderStoreHeader();
         await loadOrders();
         showToast('Configurações da loja salvas!');
@@ -1604,11 +1722,6 @@
   });
 
   // Static listeners
-  document.getElementById('unitToggle').addEventListener('click', () => {
-    state.unitOpen = !state.unitOpen;
-    renderStoreHeader();
-  });
-
   document.getElementById('hoursToggle').addEventListener('click', () => {
     state.hoursOpen = !state.hoursOpen;
     renderStoreHeader();
@@ -1723,11 +1836,14 @@
     { passive: true }
   );
 
-  // Initial render + fetch live backend data
+  // Initial render + detect backend mode (Node.js API vs GitHub Pages static)
   renderStoreHeader();
   renderCategoryPills();
   renderMenuSections();
   renderBadges();
-  loadConfig();
-  loadOrders();
+  (async function bootstrap() {
+    await detectBackendMode();
+    await loadConfig();
+    await loadOrders();
+  })();
 })();
