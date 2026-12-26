@@ -1,13 +1,34 @@
-# Lu Burguers — Cardápio Digital (`food01`)
+# Lu Burguers — Sistema de Pedidos (`food01`)
 
-Site estático de cardápio digital e apresentação da hamburgueria **Lu Burguers**.
+Sistema completo de pedidos da hamburgueria **Lu Burguers**, com cardápio digital interativo, painel de pedidos recebidos, backend em **Node.js** sem dependências externas e confirmação de pedidos via **WhatsApp**.
+
+## Como Rodar Localmente
+
+É necessário ter o **Node.js** instalado (sem `npm install`):
+
+```bash
+npm start
+# ou: node server.js
+```
+
+Depois acesse **http://127.0.0.1:8080** no navegador.
+
+> **Configurar o WhatsApp da loja:** abra **Pedidos → Painel da Loja → Configurar loja / WhatsApp** e informe o número com DDD, taxa de entrega, horários e endereço.
+
+## Funcionalidades Principais
+
+- **Cardápio visual completo** usando todas as imagens reais em `img/` (incluindo recortes de `img/sprite.jpg`), busca instantânea, categorias fixas em pílulas e card flutuante da loja com seletor de entrega/retirada e horários.
+- **Personalização e Sacola:** modal para escolher adicionais (queijo, bacon, ovo, carne, maionese, sem cebola/tomate), observações, quantidade e gaveta de checkout com Entrega ou Retirada, Pix/Cartão/Dinheiro (com troco) e cálculo automático no servidor.
+- **Acesso rápido por celular (`+55`):** tela **Entrar** para salvar nome, WhatsApp e endereço padrão e acompanhar pedidos anteriores em **Meus Pedidos**.
+- **Painel da Loja + WhatsApp (`wa.me`):** recebe pedidos salvos localmente em `data/orders.json` (ignorado pelo Git), exibe as fotos de cada item pedido, KPIs, atualização de status (`Novo` → `Confirmado` → `Em preparo` → `Saiu para entrega` / `Pronto para retirada` → `Concluído` / `Cancelado`) e botão de 1 clique para enviar a confirmação pronta no WhatsApp do cliente.
 
 ## Estrutura do Projeto
 
 ```text
 food01/
 ├── .github/
-│   └── PULL_REQUEST_TEMPLATE.md  # Checklist padrão para Pull Requests
+│   ├── PULL_REQUEST_TEMPLATE.md  # Checklist padrão para Pull Requests
+│   └── workflows/                # Workflows do GitHub Actions
 ├── img/                          # Imagens do cardápio, logo e destaque
 │   ├── burger_solo.png
 │   ├── contra.jpg
@@ -20,20 +41,17 @@ food01/
 │   └── xcontra.jpg
 ├── .editorconfig                 # Padrão de formatação entre editores
 ├── .gitattributes                # Normalização de quebras de linha (LF) e binários
-├── .gitignore                    # Arquivos ignorados pelo Git
+├── .gitignore                    # Ignora arquivos temporários e data/
 ├── CHANGELOG.md                  # Histórico de alterações do projeto
 ├── CONTRIBUTING.md               # Guia de colaboração em dupla (GitHub Flow)
-├── index.html                    # Página principal (HTML, CSS responsivo e JS do menu mobile)
-└── README.md
+├── README.md
+├── app.js                        # Interface dinâmica, sacola, checkout e painel
+├── index.html                    # Estrutura principal da aplicação
+├── menu-data.js                  # Catálogo compartilhado (40 itens + adicionais + config)
+├── package.json                  # Script npm start
+├── server.js                     # Servidor HTTP Node.js e API REST (/api/config, /api/orders)
+└── styles.css                    # Visual claro responsivo com laranja da marca
 ```
-
-## Seções do Site
-
-- **Início (`#inicio`)**: Destaque principal com chamada e atalhos para o cardápio e pedidos.
-- **Destaques (`#vendidos`)**: Lanches em destaque.
-- **Cardápio (`#cardapio`)**: Categorias de Hot Dog, Hambúrguer, Max, Contra Filé, Filé de Frango, Carijó, Gourmet, Kids, Porções, Bebidas e Sobremesas.
-- **Sobre nós (`#sobre`)**: Apresentação da marca.
-- **Contato (`#contato`)**: Rodapé com espaço para WhatsApp, Instagram, endereço e horário de funcionamento.
 
 ## Como Atualizar o Projeto (Fluxo em Dupla)
 
@@ -41,7 +59,7 @@ Para evitar conflitos e manter o histórico organizado, não enviamos commits di
 
 1. **Atualize a `main`**: `git switch main && git pull origin main`
 2. **Crie uma branch para a tarefa**: `git switch -c feat/nome-curto`
-3. **Edite, confira e envie**: teste `index.html` no navegador, faça `git add`, `git commit -m "feat: ..."` e `git push -u origin feat/nome-curto`
-4. **Abra um Pull Request** para `main` no GitHub, revise com a outra pessoa e faça o merge
+3. **Edite, confira e envie**: teste o sistema com `node server.js`, faça `git add`, `git commit -m "feat: ..."` e `git push -u origin feat/nome-curto`
+4. **Abra um Pull Request** para `main` no GitHub
 
-Veja o passo a passo completo, convenções de commit, dicas para evitar conflitos e configuração de proteção da `main` em [CONTRIBUTING.md](CONTRIBUTING.md). As mudanças relevantes são registradas em [CHANGELOG.md](CHANGELOG.md).
+Veja o passo a passo completo, convenções de commit e dicas para evitar conflitos em [CONTRIBUTING.md](CONTRIBUTING.md). As mudanças relevantes são registradas em [CHANGELOG.md](CHANGELOG.md).

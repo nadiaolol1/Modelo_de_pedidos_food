@@ -22,3 +22,6 @@ Desktop.ini
 
 # Dependências (caso sejam adicionadas futuramente)
 node_modules/
+
+# Dados de pedidos e configuração em execução
+data/

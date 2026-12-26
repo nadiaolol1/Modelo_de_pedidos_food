@@ -1,0 +1,9 @@
+{
+  "name": "lu-burguers-pedidos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema de pedidos da Lu Burguers com confirmação via WhatsApp",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
