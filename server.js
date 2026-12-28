@@ -1,24 +1,42 @@
+const { loadEnv } = require('./env.js');
+loadEnv();
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { createDatabase } = require('./db.js');
+const { createSupabaseDatabase } = require('./supabase-db.js');
+const { probeSupabaseReady } = require('./supabase-client.js');
+const { normalizeBrPhone } = require('./menu-data.js');
 const {
-  DEFAULT_STORE_CONFIG,
-  ORDER_STATUSES,
-  digitsOnly,
-  sanitizeText,
-  decorateOrder,
-  buildOrderRecord,
-} = require('./menu-data.js');
+  SESSION_COOKIE_NAME,
+  getSecurityHeaders,
+  parseCookies,
+  buildSessionCookie,
+  buildClearSessionCookie,
+  createRateLimiter,
+  isAllowedOrigin,
+  isCsrfSafe,
+  assertSafeObject,
+  assertBoundedString,
+  assertSafePathParam,
+  hasRawForbiddenJsonKeys,
+  sanitizeForLog,
+} = require('./security.js');
 
 const ROOT = __dirname;
-const DATA_DIR = path.join(ROOT, 'data');
-const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
-const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+const DEFAULT_DATA_DIR = path.join(ROOT, 'data');
+const DEFAULT_DB_PATH = path.join(DEFAULT_DATA_DIR, 'platform.db');
+const DEFAULT_UPLOADS_DIR = path.join(DEFAULT_DATA_DIR, 'uploads');
+const DEFAULT_LEGACY_ORDERS = path.join(DEFAULT_DATA_DIR, 'orders.json');
 const IMG_DIR = path.join(ROOT, 'img');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 8080;
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_JSON_BYTES = 128 * 1024;
+const MAX_UPLOAD_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_UPLOAD_BINARY_BYTES = 2.5 * 1024 * 1024;
 
 const ALLOWED_STATIC = new Map([
   ['/', path.join(ROOT, 'index.html')],
@@ -26,6 +44,7 @@ const ALLOWED_STATIC = new Map([
   ['/styles.css', path.join(ROOT, 'styles.css')],
   ['/app.js', path.join(ROOT, 'app.js')],
   ['/menu-data.js', path.join(ROOT, 'menu-data.js')],
+  ['/store-client.js', path.join(ROOT, 'store-client.js')],
 ]);
 
 const MIME_TYPES = {
@@ -38,84 +57,36 @@ const MIME_TYPES = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
 
-const VALID_STATUSES = Object.keys(ORDER_STATUSES);
-
-function ensureDataFiles() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(ORDERS_FILE)) {
-    fs.writeFileSync(ORDERS_FILE, '[]\n', 'utf8');
-  }
-  if (!fs.existsSync(CONFIG_FILE)) {
-    fs.writeFileSync(
-      CONFIG_FILE,
-      JSON.stringify(DEFAULT_STORE_CONFIG, null, 2) + '\n',
-      'utf8'
-    );
-  }
+function parseAllowedOrigins() {
+  const raw = String(process.env.ALLOWED_ORIGINS || '').trim();
+  if (!raw) return [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
-function readJson(filePath, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson(filePath, data) {
-  const tmp = filePath + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, filePath);
-}
-
-function getConfig() {
-  const saved = readJson(CONFIG_FILE, {});
-  const units =
-    Array.isArray(saved.units) && saved.units.length > 0
-      ? saved.units
-      : DEFAULT_STORE_CONFIG.units;
-  const activeUnitId = units.some((u) => u.id === saved.activeUnitId)
-    ? saved.activeUnitId
-    : units[0].id;
-  return {
-    ...DEFAULT_STORE_CONFIG,
-    ...saved,
-    units,
-    activeUnitId,
-    hours:
-      Array.isArray(saved.hours) && saved.hours.length === 7
-        ? saved.hours
-        : DEFAULT_STORE_CONFIG.hours,
-  };
-}
-
-function getOrders() {
-  const list = readJson(ORDERS_FILE, []);
-  return Array.isArray(list) ? list : [];
-}
-
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, extraHeaders = {}) {
   res.writeHead(status, {
+    ...getSecurityHeaders(),
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...extraHeaders,
   });
   res.end(JSON.stringify(payload));
 }
 
-function readBody(req) {
+function readBody(req, maxBytes = MAX_JSON_BYTES) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(Object.assign(new Error('Payload too large'), { status: 413 }));
+      if (size > maxBytes) {
+        reject(Object.assign(new Error('Payload muito grande.'), { status: 413 }));
         req.destroy();
         return;
       }
@@ -124,224 +95,718 @@ function readBody(req) {
     req.on('end', () => {
       try {
         const text = Buffer.concat(chunks).toString('utf8');
-        resolve(text ? JSON.parse(text) : {});
-      } catch {
-        reject(Object.assign(new Error('Invalid JSON'), { status: 400 }));
+        if (!text) return resolve({});
+        if (hasRawForbiddenJsonKeys(text)) {
+          return reject(Object.assign(new Error('Chave JSON não permitida.'), { status: 400 }));
+        }
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return reject(Object.assign(new Error('JSON inválido.'), { status: 400 }));
+        }
+        assertSafeObject(parsed);
+        resolve(parsed);
+      } catch (err) {
+        const status = err && err.status ? err.status : 400;
+        reject(Object.assign(new Error(status === 400 && err?.message ? err.message : 'JSON inválido.'), { status }));
       }
     });
     req.on('error', reject);
   });
 }
 
-function serveStatic(req, res, pathname) {
-  if (ALLOWED_STATIC.has(pathname)) {
-    return streamFile(res, ALLOWED_STATIC.get(pathname));
+function detectImageTypeByMagic(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { ext: 'png', mime: 'image/png' };
   }
-  if (pathname.startsWith('/img/')) {
-    let decoded;
-    try {
-      decoded = decodeURIComponent(pathname.slice('/img/'.length));
-    } catch {
-      return sendJson(res, 400, { error: 'Caminho inválido.' });
-    }
-    const candidate = path.resolve(IMG_DIR, decoded);
-    if (!candidate.startsWith(IMG_DIR + path.sep)) {
-      return sendJson(res, 403, { error: 'Acesso negado.' });
-    }
-    return streamFile(res, candidate);
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
   }
-  return sendJson(res, 404, { error: 'Não encontrado.' });
+  if (
+    buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+    buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+  ) {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  return null;
 }
 
-function streamFile(res, filePath) {
+function saveValidatedUpload(uploadsDir, dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+    throw Object.assign(new Error('Envie uma imagem PNG, JPG ou WEBP válida.'), { status: 400 });
+  }
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim());
+  if (!match) {
+    throw Object.assign(new Error('Formato de imagem não suportado. Use PNG, JPG ou WEBP.'), { status: 400 });
+  }
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  if (!buffer.length || buffer.length > MAX_UPLOAD_BINARY_BYTES) {
+    throw Object.assign(new Error('Imagem excede o limite de 2,5 MB.'), { status: 400 });
+  }
+  const detected = detectImageTypeByMagic(buffer);
+  if (!detected) {
+    throw Object.assign(new Error('O arquivo enviado não é uma imagem válida.'), { status: 400 });
+  }
+  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+  const fileName = `img_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${detected.ext}`;
+  fs.writeFileSync(path.join(uploadsDir, fileName), buffer);
+  return { url: `uploads/${fileName}`, mime: detected.mime, size: buffer.length };
+}
+
+function streamFile(res, filePath, cacheControl) {
   fs.stat(filePath, (err, stat) => {
     if (err || !stat.isFile()) {
       return sendJson(res, 404, { error: 'Arquivo não encontrado.' });
     }
     const ext = path.extname(filePath).toLowerCase();
     res.writeHead(200, {
+      ...getSecurityHeaders(),
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+      'Cache-Control': cacheControl || (ext === '.html' ? 'no-cache' : 'public, max-age=300'),
     });
     fs.createReadStream(filePath).pipe(res);
   });
 }
 
-function handleUpdateConfig(body, res) {
-  const current = getConfig();
-  const next = { ...current };
+function safeResolveSubdir(baseDir, rawSegment) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(rawSegment);
+  } catch {
+    return { error: 400 };
+  }
+  if (!decoded || decoded.includes('\0') || decoded.includes('\\') || decoded.includes('..')) {
+    return { error: 403 };
+  }
+  const resolvedBase = path.resolve(baseDir);
+  const candidate = path.resolve(resolvedBase, decoded);
+  if (!candidate.startsWith(resolvedBase + path.sep)) {
+    return { error: 403 };
+  }
+  return { path: candidate };
+}
 
-  if (body.name !== undefined) {
-    const name = sanitizeText(body.name, 60);
-    if (name) next.name = name;
+function extractSessionCredential(req) {
+  const auth = String(req.headers.authorization || '');
+  if (auth.startsWith('Bearer ')) {
+    return { token: auth.slice(7).trim(), viaCookie: false };
   }
-  if (body.subtitle !== undefined) {
-    next.subtitle = sanitizeText(body.subtitle, 100);
+  const cookies = parseCookies(req);
+  if (cookies[SESSION_COOKIE_NAME]) {
+    return { token: cookies[SESSION_COOKIE_NAME], viaCookie: true };
   }
-  if (body.whatsapp !== undefined) {
-    const d = digitsOnly(body.whatsapp);
-    if (d && d.length < 10) {
-      return sendJson(res, 400, {
-        error: 'Informe um WhatsApp válido com DDD (10 ou 11 dígitos).',
+  return { token: '', viaCookie: false };
+}
+
+function getClientIp(req) {
+  return String(req.socket?.remoteAddress || 'local').slice(0, 64);
+}
+
+function isHttpsRequest(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return proto === 'https' || Boolean(req.socket?.encrypted) || process.env.NODE_ENV === 'production';
+}
+
+function createServerFromRepo(repo, options = {}) {
+  const uploadsDir = options.uploadsDir || DEFAULT_UPLOADS_DIR;
+  const allowedOrigins = options.allowedOrigins || parseAllowedOrigins();
+  const rateLimitDisabled = Boolean(options.rateLimitDisabled);
+
+  const authLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
+  const writeLimiter = createRateLimiter({ windowMs: 60_000, max: 45 });
+  const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 180 });
+
+  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+  async function getAuthContext(req) {
+    const { token, viaCookie } = extractSessionCredential(req);
+    if (!token) return { user: null, token: '', viaCookie: false };
+    const user = await repo.getSessionUser(token);
+    return { user, token, viaCookie };
+  }
+
+  async function requireAuth(req, res) {
+    const ctx = await getAuthContext(req);
+    if (!ctx.user) {
+      sendJson(res, 401, { error: 'Faça login para continuar.' });
+      return null;
+    }
+    if (!isCsrfSafe(req, ctx.viaCookie, allowedOrigins)) {
+      sendJson(res, 403, { error: 'Requisição bloqueada por proteção CSRF.' });
+      return null;
+    }
+    return ctx.user;
+  }
+
+  function isStoreManager(user, store) {
+    if (!user || !store) return false;
+    if (user.role === 'platform_admin') return true;
+    return user.role === 'store_owner' && user.storeId === store.id;
+  }
+
+  async function requireStoreManager(req, res, store) {
+    const user = await requireAuth(req, res);
+    if (!user) return null;
+    if (!isStoreManager(user, store)) {
+      sendJson(res, 403, { error: 'Acesso restrito aos responsáveis deste estabelecimento.' });
+      return null;
+    }
+    return user;
+  }
+
+  async function requirePlatformAdmin(req, res) {
+    const user = await requireAuth(req, res);
+    if (!user) return null;
+    if (user.role !== 'platform_admin') {
+      sendJson(res, 403, { error: 'Acesso restrito à Gestão da Plataforma.' });
+      return null;
+    }
+    return user;
+  }
+
+  function serveStatic(req, res, pathname) {
+    if (ALLOWED_STATIC.has(pathname)) {
+      return streamFile(res, ALLOWED_STATIC.get(pathname));
+    }
+    if (pathname.startsWith('/img/')) {
+      const check = safeResolveSubdir(IMG_DIR, pathname.slice('/img/'.length));
+      if (check.error) {
+        return sendJson(res, check.error, {
+          error: check.error === 403 ? 'Acesso negado.' : 'Caminho inválido.',
+        });
+      }
+      return streamFile(res, check.path, 'public, max-age=600');
+    }
+    if (pathname.startsWith('/uploads/')) {
+      const check = safeResolveSubdir(uploadsDir, pathname.slice('/uploads/'.length));
+      if (check.error) {
+        return sendJson(res, check.error, {
+          error: check.error === 403 ? 'Acesso negado.' : 'Caminho inválido.',
+        });
+      }
+      return streamFile(res, check.path, 'public, max-age=86400');
+    }
+    return sendJson(res, 404, { error: 'Não encontrado.' });
+  }
+
+  function mapStoreError(res, err) {
+    const status = err && err.status ? err.status : 400;
+    return sendJson(res, status, { error: err?.message || 'Operação inválida.' });
+  }
+
+  function enforceRate(res, limiter, key) {
+    if (rateLimitDisabled) return true;
+    const verdict = limiter(key);
+    if (!verdict.allowed) {
+      sendJson(
+        res,
+        429,
+        { error: 'Muitas tentativas em sequência. Aguarde alguns segundos.' },
+        { 'Retry-After': String(verdict.retryAfterSec) }
+      );
+      return false;
+    }
+    return true;
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const pathname = urlObj.pathname;
+    const method = String(req.method || 'GET').toUpperCase();
+    const origin = req.headers.origin;
+    const host = req.headers.host;
+    const secureCookie = isHttpsRequest(req);
+
+    try {
+      // Strict CORS handling (never emits wildcard *)
+      if (origin && !isAllowedOrigin(origin, host, allowedOrigins)) {
+        if (method === 'OPTIONS' || pathname.startsWith('/api/')) {
+          if (method === 'OPTIONS') {
+            return sendJson(res, 403, { error: 'Origem não autorizada.' });
+          }
+        }
+      }
+
+      if (method === 'OPTIONS') {
+        if (!origin || !isAllowedOrigin(origin, host, allowedOrigins)) {
+          return sendJson(res, 403, { error: 'Origem não autorizada.' });
+        }
+        res.writeHead(204, {
+          ...getSecurityHeaders(),
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
+          'Access-Control-Allow-Headers': 'Content-Type, X-Requested-With',
+          Vary: 'Origin',
+        });
+        return res.end();
+      }
+
+      const ip = getClientIp(req);
+
+      if (pathname.startsWith('/api/')) {
+        if (!enforceRate(res, apiLimiter, `api:${ip}`)) return;
+      }
+
+      // Health — zero metadata disclosure
+      if (pathname === '/api/health' && method === 'GET') {
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // Public Stores list
+      if (pathname === '/api/stores' && method === 'GET') {
+        const stores = (await repo.listStores({ includeInactive: false })).map((s) => ({
+          id: s.id,
+          slug: s.slug,
+          name: s.name,
+          since: s.since,
+          subtitle: s.subtitle,
+          city: s.city,
+          logoUrl: s.logoUrl,
+          bannerUrl: s.bannerUrl,
+          primaryColor: s.primaryColor,
+          rating: s.rating,
+          reviewCount: s.reviewCount,
+        }));
+        return sendJson(res, 200, stores);
+      }
+
+      // Auth Routes
+      if (pathname === '/api/auth/login' && method === 'POST') {
+        if (!enforceRate(res, authLimiter, `login:${ip}`)) return;
+        const body = await readBody(req);
+        const email = assertBoundedString(body.email, 'email', { min: 3, max: 120 });
+        const password = assertBoundedString(body.password, 'senha', { min: 1, max: 128 });
+        const result = await repo.authenticateStaff(email, password);
+        if (!result) {
+          return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
+        }
+        return sendJson(
+          res,
+          200,
+          { user: result.user, storeSlug: result.storeSlug },
+          { 'Set-Cookie': buildSessionCookie(result.token, { secure: secureCookie }) }
+        );
+      }
+
+      if (pathname === '/api/auth/customer' && method === 'POST') {
+        if (!enforceRate(res, authLimiter, `cust_auth:${ip}`)) return;
+        const body = await readBody(req);
+        const phone = assertBoundedString(body.phone, 'telefone', { min: 8, max: 25 });
+        const name = assertBoundedString(body.name, 'nome', { min: 0, max: 80 });
+        const address = assertBoundedString(body.address, 'endereço', { min: 0, max: 220 });
+        const zoneId = assertBoundedString(body.zoneId, 'região', { min: 0, max: 80 });
+        try {
+          const result = await repo.upsertCustomerAndLogin({ phone, name, address, zoneId });
+          return sendJson(
+            res,
+            200,
+            { user: result.user },
+            { 'Set-Cookie': buildSessionCookie(result.token, { secure: secureCookie }) }
+          );
+        } catch (err) {
+          return mapStoreError(res, err);
+        }
+      }
+
+      if (pathname === '/api/auth/me' && method === 'GET') {
+        const ctx = await getAuthContext(req);
+        if (!ctx.user) return sendJson(res, 200, { user: null, storeSlug: null });
+        const store = ctx.user.storeId ? await repo.getStoreById(ctx.user.storeId) : null;
+        return sendJson(res, 200, { user: ctx.user, storeSlug: store ? store.slug : null });
+      }
+
+      if (pathname === '/api/auth/profile' && method === 'PUT') {
+        if (!enforceRate(res, writeLimiter, `write:${ip}`)) return;
+        const user = await requireAuth(req, res);
+        if (!user) return;
+        const body = await readBody(req);
+        if (body.name !== undefined) assertBoundedString(body.name, 'nome', { min: 2, max: 80 });
+        if (body.phone !== undefined) assertBoundedString(body.phone, 'telefone', { min: 0, max: 25 });
+        if (body.defaultAddress !== undefined) assertBoundedString(body.defaultAddress, 'endereço', { min: 0, max: 220 });
+        const updated = await repo.updateUserProfile(user.id, body);
+        return sendJson(res, 200, { user: updated });
+      }
+
+      if (pathname === '/api/auth/logout' && method === 'POST') {
+        const ctx = await getAuthContext(req);
+        if (ctx.user && !isCsrfSafe(req, ctx.viaCookie, allowedOrigins)) {
+          return sendJson(res, 403, { error: 'Requisição bloqueada por proteção CSRF.' });
+        }
+        if (ctx.token) await repo.deleteSession(ctx.token);
+        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildClearSessionCookie({ secure: secureCookie }) });
+      }
+
+      // Platform Admin Routes
+      if (pathname.startsWith('/api/platform/')) {
+        const admin = await requirePlatformAdmin(req, res);
+        if (!admin) return;
+        if (method !== 'GET' && !enforceRate(res, writeLimiter, `write:${ip}`)) return;
+
+        if (pathname === '/api/platform/overview' && method === 'GET') {
+          return sendJson(res, 200, await repo.getPlatformOverview());
+        }
+        if (pathname === '/api/platform/stores' && method === 'GET') {
+          return sendJson(res, 200, await repo.listStores({ includeInactive: true }));
+        }
+        if (pathname === '/api/platform/stores' && method === 'POST') {
+          const body = await readBody(req);
+          assertBoundedString(body.name, 'nome', { min: 2, max: 60 });
+          if (body.ownerPassword) assertBoundedString(body.ownerPassword, 'senha', { min: 6, max: 128 });
+          return sendJson(res, 201, await repo.createStore(body, admin));
+        }
+        const stMetaMatch = /^\/api\/platform\/stores\/([^/]+)$/.exec(pathname);
+        if (stMetaMatch && method === 'PATCH') {
+          const storeId = assertSafePathParam(decodeURIComponent(stMetaMatch[1]), 'id da loja');
+          const body = await readBody(req);
+          return sendJson(res, 200, await repo.updateStoreMeta(storeId, body, admin));
+        }
+        if (pathname === '/api/platform/users' && method === 'GET') {
+          const role = urlObj.searchParams.get('role') || undefined;
+          return sendJson(res, 200, await repo.listUsers({ role }));
+        }
+        if (pathname === '/api/platform/users' && method === 'POST') {
+          const body = await readBody(req);
+          assertBoundedString(body.name, 'nome', { min: 2, max: 80 });
+          assertBoundedString(body.email, 'email', { min: 3, max: 120 });
+          assertBoundedString(body.password, 'senha', { min: 6, max: 128 });
+          return sendJson(res, 201, await repo.createStaffUser(body, admin));
+        }
+        if (pathname === '/api/platform/audit' && method === 'GET') {
+          const limit = Number(urlObj.searchParams.get('limit')) || 50;
+          return sendJson(res, 200, await repo.listAuditLogs(limit));
+        }
+        return sendJson(res, 404, { error: 'Rota da plataforma não encontrada.' });
+      }
+
+      // Scoped Store Routes
+      const storeMatch = /^\/api\/stores\/([^/]+)\/(.+)$/.exec(pathname);
+      if (storeMatch) {
+        let slug;
+        try {
+          slug = assertSafePathParam(decodeURIComponent(storeMatch[1]), 'slug');
+        } catch (err) {
+          return mapStoreError(res, err);
+        }
+        const subPath = storeMatch[2];
+        if (subPath.includes('..') || subPath.includes('\\') || subPath.includes('\0')) {
+          return sendJson(res, 403, { error: 'Caminho inválido.' });
+        }
+
+        const store = await repo.getStoreBySlug(slug);
+        if (!store) return sendJson(res, 404, { error: 'Estabelecimento não encontrado.' });
+
+        if (method !== 'GET' && !enforceRate(res, writeLimiter, `write:${ip}`)) return;
+
+        if (subPath === 'bootstrap' && method === 'GET') {
+          return sendJson(res, 200, await repo.getStoreBootstrap(slug));
+        }
+
+        if (subPath === 'config' && method === 'PUT') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const body = await readBody(req);
+          return sendJson(res, 200, await repo.updateStoreConfig(store.id, body, actor));
+        }
+
+        if (subPath === 'uploads' && method === 'POST') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const body = await readBody(req, MAX_UPLOAD_JSON_BYTES);
+          return sendJson(res, 201, saveValidatedUpload(uploadsDir, body.dataUrl));
+        }
+
+        if (subPath === 'photos' && method === 'POST') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const body = await readBody(req, MAX_UPLOAD_JSON_BYTES);
+          let photoUrl = body.url || '';
+          if (body.dataUrl) photoUrl = saveValidatedUpload(uploadsDir, body.dataUrl).url;
+          return sendJson(res, 201, await repo.addStorePhoto(store.id, { url: photoUrl, caption: body.caption }, actor));
+        }
+
+        const photoMatch = /^photos\/([^/]+)$/.exec(subPath);
+        if (photoMatch && method === 'DELETE') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const photoId = assertSafePathParam(decodeURIComponent(photoMatch[1]), 'foto');
+          return sendJson(res, 200, await repo.deleteStorePhoto(store.id, photoId, actor));
+        }
+
+        if (subPath === 'categories' && method === 'POST') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          return sendJson(res, 201, await repo.createCategory(store.id, await readBody(req), actor));
+        }
+        const catMatch = /^categories\/([^/]+)$/.exec(subPath);
+        if (catMatch) {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const catId = assertSafePathParam(decodeURIComponent(catMatch[1]), 'categoria');
+          if (method === 'PUT' || method === 'PATCH') {
+            return sendJson(res, 200, await repo.updateCategory(store.id, catId, await readBody(req), actor));
+          }
+          if (method === 'DELETE') {
+            return sendJson(res, 200, await repo.deleteCategory(store.id, catId, actor));
+          }
+        }
+
+        if (subPath === 'products' && method === 'POST') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          return sendJson(res, 201, await repo.createProduct(store.id, await readBody(req), actor));
+        }
+        const prodMatch = /^products\/([^/]+)$/.exec(subPath);
+        if (prodMatch) {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const prodId = assertSafePathParam(decodeURIComponent(prodMatch[1]), 'produto');
+          if (method === 'PUT' || method === 'PATCH') {
+            return sendJson(res, 200, await repo.updateProduct(store.id, prodId, await readBody(req), actor));
+          }
+          if (method === 'DELETE') {
+            return sendJson(res, 200, await repo.deleteProduct(store.id, prodId, actor));
+          }
+        }
+
+        if (subPath === 'addons' && method === 'POST') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          return sendJson(res, 201, await repo.createAddon(store.id, await readBody(req), actor));
+        }
+        const addonMatch = /^addons\/([^/]+)$/.exec(subPath);
+        if (addonMatch) {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const addonId = assertSafePathParam(decodeURIComponent(addonMatch[1]), 'adicional');
+          if (method === 'PUT' || method === 'PATCH') {
+            return sendJson(res, 200, await repo.updateAddon(store.id, addonId, await readBody(req), actor));
+          }
+          if (method === 'DELETE') {
+            return sendJson(res, 200, await repo.deleteAddon(store.id, addonId, actor));
+          }
+        }
+
+        if (subPath === 'zones' && method === 'POST') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          return sendJson(res, 201, await repo.createZone(store.id, await readBody(req), actor));
+        }
+        const zoneMatch = /^zones\/([^/]+)$/.exec(subPath);
+        if (zoneMatch) {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const zoneId = assertSafePathParam(decodeURIComponent(zoneMatch[1]), 'região');
+          if (method === 'PUT' || method === 'PATCH') {
+            return sendJson(res, 200, await repo.updateZone(store.id, zoneId, await readBody(req), actor));
+          }
+          if (method === 'DELETE') {
+            return sendJson(res, 200, await repo.deleteZone(store.id, zoneId, actor));
+          }
+        }
+
+        if (subPath === 'customers' && method === 'GET') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          return sendJson(res, 200, await repo.listStoreCustomers(store.id));
+        }
+
+        if (subPath === 'orders' && method === 'GET') {
+          const user = await requireAuth(req, res);
+          if (!user) return;
+          const status = urlObj.searchParams.get('status') || undefined;
+          if (isStoreManager(user, store)) {
+            const phone = urlObj.searchParams.get('phone') || undefined;
+            return sendJson(res, 200, await repo.listOrders(store.id, { phone, status }));
+          }
+          if (user.role === 'customer') {
+            return sendJson(res, 200, await repo.listOrders(store.id, { phone: user.phone, status }));
+          }
+          return sendJson(res, 403, { error: 'Acesso negado.' });
+        }
+
+        if (subPath === 'orders' && method === 'POST') {
+          const ctx = await getAuthContext(req);
+          if (ctx.user && !isCsrfSafe(req, ctx.viaCookie, allowedOrigins)) {
+            return sendJson(res, 403, { error: 'Requisição bloqueada por proteção CSRF.' });
+          }
+          const body = await readBody(req);
+          try {
+            return sendJson(res, 201, await repo.createOrder(store.id, body, ctx.user));
+          } catch (err) {
+            return mapStoreError(res, err);
+          }
+        }
+
+        const ordMatch = /^orders\/([^/]+)$/.exec(subPath);
+        if (ordMatch) {
+          const user = await requireAuth(req, res);
+          if (!user) return;
+          const orderId = assertSafePathParam(decodeURIComponent(ordMatch[1]), 'pedido');
+          const order = await repo.getOrderById(store.id, orderId);
+          if (!order) return sendJson(res, 404, { error: 'Pedido não encontrado.' });
+
+          const manager = isStoreManager(user, store);
+          const ownerCustomer =
+            user.role === 'customer' &&
+            normalizeBrPhone(user.phone) &&
+            normalizeBrPhone(user.phone) === normalizeBrPhone(order.customer?.phone);
+
+          if (!manager && !ownerCustomer) {
+            return sendJson(res, 403, { error: 'Você não tem permissão para acessar este pedido.' });
+          }
+
+          if (method === 'GET') return sendJson(res, 200, order);
+          if (method === 'PUT') return sendJson(res, 200, await repo.editOrder(store.id, orderId, await readBody(req), user));
+          if (method === 'PATCH') return sendJson(res, 200, await repo.updateOrderStatus(store.id, orderId, await readBody(req), user));
+          if (method === 'DELETE') {
+            if (!manager) return sendJson(res, 403, { error: 'Somente a loja pode excluir pedidos.' });
+            return sendJson(res, 200, await repo.deleteOrder(store.id, orderId, user));
+          }
+        }
+
+        if (subPath === 'messages' && method === 'GET') {
+          const user = await requireAuth(req, res);
+          if (!user) return;
+          const reqPhone = urlObj.searchParams.get('phone');
+          if (isStoreManager(user, store)) {
+            if (reqPhone) {
+              return sendJson(res, 200, { messages: await repo.listMessages(store.id, reqPhone) });
+            }
+            return sendJson(res, 200, {
+              threads: await repo.listMessageThreads(store.id),
+              unreadCount: await repo.getUnreadCountForStore(store.id),
+            });
+          }
+          if (user.role === 'customer') {
+            if (reqPhone && normalizeBrPhone(reqPhone) !== normalizeBrPhone(user.phone)) {
+              return sendJson(res, 403, { error: 'Acesso negado à conversa de outro cliente.' });
+            }
+            return sendJson(res, 200, {
+              messages: await repo.listMessages(store.id, user.phone),
+              unreadCount: await repo.getUnreadCountForCustomer(store.id, user.phone),
+            });
+          }
+          return sendJson(res, 403, { error: 'Acesso negado.' });
+        }
+
+        if (subPath === 'messages' && method === 'POST') {
+          const user = await requireAuth(req, res);
+          if (!user) return;
+          const body = await readBody(req);
+          const cleanBody = assertBoundedString(body.body, 'mensagem', { min: 1, max: 600 });
+          const manager = isStoreManager(user, store);
+          if (manager) {
+            return sendJson(
+              res,
+              201,
+              await repo.sendMessage(store.id, {
+                customerPhone: normalizeBrPhone(body.customerPhone),
+                customerName: body.customerName || 'Cliente',
+                orderId: body.orderId || null,
+                senderRole: user.role,
+                senderName: user.name || store.name,
+                body: cleanBody,
+              })
+            );
+          }
+          if (user.role === 'customer') {
+            if (body.customerPhone && normalizeBrPhone(body.customerPhone) !== normalizeBrPhone(user.phone)) {
+              return sendJson(res, 403, { error: 'Você só pode enviar mensagens com sua própria conta.' });
+            }
+            return sendJson(
+              res,
+              201,
+              await repo.sendMessage(store.id, {
+                customerPhone: user.phone,
+                customerName: user.name || 'Cliente',
+                orderId: body.orderId || null,
+                senderRole: 'customer',
+                senderName: user.name || 'Cliente',
+                body: cleanBody,
+              })
+            );
+          }
+          return sendJson(res, 403, { error: 'Acesso negado.' });
+        }
+
+        if (subPath === 'messages/read' && method === 'POST') {
+          const user = await requireAuth(req, res);
+          if (!user) return;
+          const body = await readBody(req);
+          if (isStoreManager(user, store)) {
+            return sendJson(res, 200, await repo.markMessagesRead(store.id, body.customerPhone, user.role));
+          }
+          if (user.role === 'customer') {
+            if (body.customerPhone && normalizeBrPhone(body.customerPhone) !== normalizeBrPhone(user.phone)) {
+              return sendJson(res, 403, { error: 'Acesso negado.' });
+            }
+            return sendJson(res, 200, await repo.markMessagesRead(store.id, user.phone, 'customer'));
+          }
+          return sendJson(res, 403, { error: 'Acesso negado.' });
+        }
+
+        return sendJson(res, 404, { error: 'Rota do estabelecimento não encontrada.' });
+      }
+
+      if (pathname.startsWith('/api/')) {
+        return sendJson(res, 404, { error: 'Rota da API não encontrada.' });
+      }
+
+      if (method === 'GET' || method === 'HEAD') {
+        return serveStatic(req, res, pathname);
+      }
+
+      return sendJson(res, 405, { error: 'Método não permitido.' });
+    } catch (err) {
+      const status = err && err.status ? err.status : 500;
+      if (status === 500) {
+        console.error('[server error]', sanitizeForLog(err));
+      }
+      return sendJson(res, status, {
+        error: status === 500 ? 'Erro interno no servidor.' : err.message,
       });
     }
-    next.whatsapp = d.slice(0, 13);
-  }
-  if (body.instagram !== undefined) {
-    next.instagram = sanitizeText(body.instagram, 60);
-  }
-  if (body.deliveryFee !== undefined) {
-    const fee = Number(body.deliveryFee);
-    if (!Number.isFinite(fee) || fee < 0 || fee > 200) {
-      return sendJson(res, 400, { error: 'Taxa de entrega inválida.' });
-    }
-    next.deliveryFee = Math.round(fee * 100) / 100;
-  }
-  if (body.deliveryTime !== undefined) {
-    next.deliveryTime = sanitizeText(body.deliveryTime, 40);
-  }
-  if (body.pickupTime !== undefined) {
-    next.pickupTime = sanitizeText(body.pickupTime, 40);
-  }
-  if (body.promoText !== undefined) {
-    next.promoText = sanitizeText(body.promoText, 120);
-  }
-  if (
-    body.statusMode !== undefined &&
-    ['auto', 'open', 'closed'].includes(body.statusMode)
-  ) {
-    next.statusMode = body.statusMode;
-  }
-  if (body.unit && typeof body.unit === 'object') {
-    next.units = next.units.map((u) => {
-      if (u.id !== next.activeUnitId) return u;
-      return {
-        ...u,
-        name: sanitizeText(body.unit.name, 60) || u.name,
-        city: sanitizeText(body.unit.city, 60) || u.city,
-        address: sanitizeText(body.unit.address, 140) || u.address,
-      };
+  });
+
+  return { server, repo, uploadsDir };
+}
+
+function createApp(options = {}) {
+  const dbPath = options.dbPath || DEFAULT_DB_PATH;
+  const legacyOrdersPath =
+    options.legacyOrdersPath !== undefined ? options.legacyOrdersPath : DEFAULT_LEGACY_ORDERS;
+  const repo = createDatabase({
+    dbPath,
+    legacyOrdersPath,
+    sessionSecret: options.sessionSecret,
+  });
+  return createServerFromRepo(repo, options);
+}
+
+async function startServer() {
+  const enginePref = String(process.env.DB_ENGINE || 'auto').toLowerCase();
+  let repo;
+  if (enginePref === 'supabase' || (enginePref === 'auto' && (await probeSupabaseReady()))) {
+    repo = await createSupabaseDatabase({ sessionSecret: process.env.SESSION_SECRET });
+  } else {
+    repo = createDatabase({
+      dbPath: DEFAULT_DB_PATH,
+      legacyOrdersPath: DEFAULT_LEGACY_ORDERS,
+      sessionSecret: process.env.SESSION_SECRET,
     });
   }
-  if (
-    body.activeUnitId !== undefined &&
-    next.units.some((u) => u.id === body.activeUnitId)
-  ) {
-    next.activeUnitId = body.activeUnitId;
-  }
-
-  writeJson(CONFIG_FILE, next);
-  return sendJson(res, 200, next);
+  const { server } = createServerFromRepo(repo, { uploadsDir: DEFAULT_UPLOADS_DIR });
+  server.listen(PORT, HOST, () => {
+    console.log(`Lu Burguers servidor ativo em http://${HOST}:${PORT}`);
+  });
 }
 
-function handleCreateOrder(body, res) {
-  const config = getConfig();
-  const orders = getOrders();
-  let order;
-  try {
-    order = buildOrderRecord(body, config, orders);
-  } catch (err) {
-    return sendJson(res, 400, { error: err.message || 'Pedido inválido.' });
-  }
-  orders.unshift(order);
-  writeJson(ORDERS_FILE, orders);
-  return sendJson(res, 201, decorateOrder(order, config));
+if (require.main === module) {
+  startServer().catch((err) => {
+    console.error('[startup error]', sanitizeForLog(err));
+    process.exit(1);
+  });
 }
 
-function handleUpdateOrder(orderId, body, res) {
-  const orders = getOrders();
-  const idx = orders.findIndex((o) => o.id === orderId);
-  if (idx === -1) {
-    return sendJson(res, 404, { error: 'Pedido não encontrado.' });
-  }
-
-  const order = orders[idx];
-  if (body.status !== undefined) {
-    if (!VALID_STATUSES.includes(body.status)) {
-      return sendJson(res, 400, { error: 'Status inválido.' });
-    }
-    order.status = body.status;
-  }
-  if (body.etaMinutes !== undefined) {
-    order.etaMinutes = sanitizeText(body.etaMinutes, 20);
-  }
-  if (body.storeNote !== undefined) {
-    order.storeNote = sanitizeText(body.storeNote, 180);
-  }
-  order.updatedAt = new Date().toISOString();
-
-  orders[idx] = order;
-  writeJson(ORDERS_FILE, orders);
-  return sendJson(res, 200, decorateOrder(order, getConfig()));
-}
-
-function handleDeleteOrder(orderId, res) {
-  const orders = getOrders();
-  const next = orders.filter((o) => o.id !== orderId);
-  if (next.length === orders.length) {
-    return sendJson(res, 404, { error: 'Pedido não encontrado.' });
-  }
-  writeJson(ORDERS_FILE, next);
-  return sendJson(res, 200, { ok: true });
-}
-
-ensureDataFiles();
-
-const server = http.createServer(async (req, res) => {
-  const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  const pathname = urlObj.pathname;
-  const method = req.method || 'GET';
-
-  try {
-    if (pathname === '/api/health' && method === 'GET') {
-      return sendJson(res, 200, { ok: true });
-    }
-    if (pathname === '/api/config' && method === 'GET') {
-      return sendJson(res, 200, getConfig());
-    }
-    if (pathname === '/api/config' && method === 'PUT') {
-      return handleUpdateConfig(await readBody(req), res);
-    }
-    if (pathname === '/api/orders' && method === 'GET') {
-      const config = getConfig();
-      const phoneFilter = digitsOnly(urlObj.searchParams.get('phone'));
-      let list = getOrders();
-      if (phoneFilter) {
-        const norm =
-          phoneFilter.startsWith('55') && phoneFilter.length >= 12
-            ? phoneFilter.slice(2)
-            : phoneFilter;
-        list = list.filter((o) => digitsOnly(o.customer?.phone) === norm);
-      }
-      return sendJson(res, 200, list.map((o) => decorateOrder(o, config)));
-    }
-    if (pathname === '/api/orders' && method === 'POST') {
-      return handleCreateOrder(await readBody(req), res);
-    }
-    if (pathname.startsWith('/api/orders/')) {
-      const orderId = decodeURIComponent(pathname.slice('/api/orders/'.length));
-      if (method === 'PATCH') {
-        return handleUpdateOrder(orderId, await readBody(req), res);
-      }
-      if (method === 'DELETE') {
-        return handleDeleteOrder(orderId, res);
-      }
-    }
-    if (pathname.startsWith('/api/')) {
-      return sendJson(res, 404, { error: 'Rota da API não encontrada.' });
-    }
-    if (method === 'GET' || method === 'HEAD') {
-      return serveStatic(req, res, pathname);
-    }
-    return sendJson(res, 405, { error: 'Método não permitido.' });
-  } catch (err) {
-    const status = err && err.status ? err.status : 500;
-    return sendJson(res, status, {
-      error: status === 500 ? 'Erro interno no servidor.' : err.message,
-    });
-  }
-});
-
-server.listen(PORT, HOST, () => {
-  console.log(`Lu Burguers servidor rodando em http://${HOST}:${PORT}`);
-});
+module.exports = { createApp, startServer };

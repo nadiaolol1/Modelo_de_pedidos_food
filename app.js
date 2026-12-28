@@ -1,23 +1,11 @@
 (() => {
-  const {
-    DEFAULT_STORE_CONFIG,
-    CATEGORIES,
-    ADDONS,
-    MENU_ITEMS,
-    ORDER_STATUSES,
-    decorateOrder,
-    buildOrderRecord,
-  } = window.LU_MENU_DATA;
-
-  const MENU_MAP = new Map(MENU_ITEMS.map((item) => [item.id, item]));
-  const ADDON_MAP = new Map(ADDONS.map((addon) => [addon.id, addon]));
+  const M = window.LU_MENU_DATA;
+  const API = window.LU_CLIENT;
 
   const STORAGE_KEYS = {
-    bag: 'lu_burguers_bag_v1',
-    user: 'lu_burguers_user_v1',
-    mode: 'lu_burguers_mode_v1',
-    orders: 'lu_burguers_orders_v1',
-    config: 'lu_burguers_config_v1',
+    mode: 'lu_burguers_mode_v2',
+    zone: 'lu_burguers_zone_v2',
+    activeSlug: 'lu_burguers_slug_v2',
   };
 
   function readStorage(key, fallback) {
@@ -33,33 +21,58 @@
     try {
       localStorage.setItem(key, JSON.stringify(val));
     } catch {
-      // ignore storage quota errors
+      // ignore quota errors
     }
   }
 
+  function bagKeyFor(slug) {
+    return `lu_burguers_bag_v2_${slug || 'lu-burguers'}`;
+  }
+
   const state = {
+    activeSlug: readStorage(STORAGE_KEYS.activeSlug, 'lu-burguers'),
+    publicStores: [],
+    store: { ...M.DEFAULT_STORE_CONFIG },
+    categories: [...M.CATEGORIES],
+    products: [...M.MENU_ITEMS],
+    addons: [...M.ADDONS],
+    zones: [...M.DEFAULT_DELIVERY_ZONES],
+    photos: [...M.DEFAULT_STORE_PHOTOS],
+    user: null,
+    userStoreSlug: null,
+    orders: [],
+    chatThreads: [],
+    chatMessages: [],
+    chatUnreadCount: 0,
+    activeChatPhone: '',
+    activeChatName: '',
     view: 'menu',
     prevView: 'menu',
-    ordersTab: 'customer',
-    storeFilter: 'all',
-    config: { ...DEFAULT_STORE_CONFIG },
-    backendMode: 'checking',
-    orders: [],
-    bag: readStorage(STORAGE_KEYS.bag, []),
-    user: readStorage(STORAGE_KEYS.user, null),
+    storeTab: 'orders',
+    platformTab: 'overview',
+    storeOrderFilter: 'all',
+    catalogSearch: '',
+    catalogCategory: 'all',
+    catsManageOpen: false,
+    addonsManageOpen: false,
+    bag: [],
     deliveryMode: readStorage(STORAGE_KEYS.mode, 'entrega'),
+    selectedZoneId: readStorage(STORAGE_KEYS.zone, ''),
     activeCategory: 'destaques',
     searchQuery: '',
-    unitOpen: false,
     hoursOpen: false,
     spaceOpen: false,
-    settingsOpen: false,
-    pendingDeleteId: '',
+    pendingDeleteOrderId: '',
+    pendingCancelOrderId: '',
+    pendingDeleteProdId: '',
+    pendingDeleteZoneId: '',
+    authTab: 'customer',
     authStep: 'phone',
     authPhoneDraft: '',
     modalItem: null,
     modalQty: 1,
     modalExtras: new Set(),
+    modalRemovedIng: new Set(),
     modalNotes: '',
     checkoutPayment: 'pix',
     checkoutName: '',
@@ -68,10 +81,29 @@
     checkoutChangeFor: '',
     checkoutError: '',
     checkoutSubmitting: false,
+    editingOrder: null,
+    editorState: null,
+    platformOverview: null,
+    platformUsers: [],
+    platformUserFilter: 'all',
+    platformAudit: [],
+    storeCustomers: [],
   };
 
   let pollTimer = null;
   let toastTimer = null;
+
+  const PRESET_IMAGES = [
+    { label: 'X Tudo', src: 'img/hero.jpg' },
+    { label: 'X Bacon', src: 'img/xbacon.jpg' },
+    { label: 'Contra Filé', src: 'img/contra.jpg' },
+    { label: 'X Contra', src: 'img/xcontra.jpg' },
+    { label: 'Hot Dog', src: 'img/hotdog.jpg' },
+    { label: 'Batata Frita', src: 'img/fritas.jpg' },
+    { label: 'Salão', src: 'img/salao.jpg' },
+    { label: 'Trailer', src: 'img/trailer.jpg' },
+    { label: 'Geladeiras', src: 'img/geladeiras.jpg' },
+  ];
 
   function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -82,28 +114,41 @@
       .replace(/'/g, '&#39;');
   }
 
-  function digitsOnly(str) {
-    return String(str || '').replace(/\D/g, '');
+  function safeSrc(url, fallback = 'img/hero.jpg') {
+    return M.isSafeImageUrl(url) ? url : fallback;
   }
 
-  function formatBrPhone(raw) {
-    const d = digitsOnly(raw).replace(/^55(?=\d{10,11}$)/, '').slice(0, 11);
-    if (!d) return '';
-    if (d.length <= 2) return `(${d}`;
-    if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
-    if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
-    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  function productMap() {
+    return new Map(state.products.map((p) => [p.id, p]));
   }
 
-  function formatBRL(value) {
-    const num = Number(value) || 0;
-    return 'R$ ' + num.toFixed(2).replace('.', ',');
+  function addonMap() {
+    return new Map(state.addons.map((a) => [a.id, a]));
+  }
+
+  function activeZones() {
+    return state.zones.filter((z) => z.active !== false);
+  }
+
+  function getSelectedZone() {
+    const list = activeZones();
+    if (!list.length) return null;
+    return list.find((z) => z.id === state.selectedZoneId) || list[0];
+  }
+
+  function isManager() {
+    if (!state.user) return false;
+    if (state.user.role === 'platform_admin') return true;
+    return state.user.role === 'store_owner' && state.user.storeId === state.store.id;
+  }
+
+  function isAdmin() {
+    return state.user?.role === 'platform_admin';
   }
 
   function formatDateTime(iso) {
     try {
-      const dt = new Date(iso);
-      return dt.toLocaleString('pt-BR', {
+      return new Date(iso).toLocaleString('pt-BR', {
         day: '2-digit',
         month: '2-digit',
         hour: '2-digit',
@@ -114,15 +159,27 @@
     }
   }
 
+  function formatTimeOnly(iso) {
+    try {
+      return new Date(iso).toLocaleTimeString('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  }
+
   function renderThumb(image, alt, sizeClass) {
-    const safeAlt = escapeHtml(alt || 'Item Lu Burguers');
-    if (image && image.type === 'sprite') {
-      const pos = escapeHtml(image.pos || '50% 0%');
+    const safeAlt = escapeHtml(alt || 'Item');
+    if (image && image.type === 'sprite' && M.isSafeImageUrl(image.src)) {
+      const pos = escapeHtml(image.pos || '50% 50%');
       const bg = escapeHtml(image.bg || '#1d1916');
       return `<div class="thumb ${sizeClass}" style="background:${bg}" role="img" aria-label="${safeAlt}"><div class="thumb-sprite" style="background-image:url(${escapeHtml(image.src)});background-position:${pos}"></div></div>`;
     }
-    const src = escapeHtml(image && image.src ? image.src : 'img/burger_solo.png');
-    return `<div class="thumb ${sizeClass}"><img loading="lazy" decoding="async" src="${src}" alt="${safeAlt}"></div>`;
+    const src = escapeHtml(safeSrc(image?.src || image));
+    const lazyAttr = sizeClass === 'thumb-md' ? 'loading="lazy" ' : '';
+    return `<div class="thumb ${sizeClass}"><img ${lazyAttr}decoding="async" src="${src}" alt="${safeAlt}"></div>`;
   }
 
   function showToast(msg) {
@@ -131,424 +188,457 @@
     el.textContent = msg;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2900);
   }
 
-  function isStoreOpenNow() {
-    if (state.config.statusMode === 'open') return true;
-    if (state.config.statusMode === 'closed') return false;
-    const now = new Date();
-    const mapDay = [6, 0, 1, 2, 3, 4, 5]; // JS Sun=0 -> hours[6]
-    const h = state.config.hours[mapDay[now.getDay()]];
-    if (!h || h.closed || !h.open || !h.close) return false;
-    const cur = now.getHours() * 60 + now.getMinutes();
-    const [oh, om] = h.open.split(':').map(Number);
-    const [ch, cm] = h.close.split(':').map(Number);
-    return cur >= oh * 60 + om && cur <= ch * 60 + cm;
+  function applyStoreTheme() {
+    const color = /^#[0-9a-f]{6}$/i.test(state.store.primaryColor || '')
+      ? state.store.primaryColor
+      : '#e86614';
+    document.documentElement.style.setProperty('--brand', color);
+    document.title = `${state.store.name || 'Lu Burguers'} — Pedidos`;
   }
 
-  function getActiveUnit() {
-    return (
-      state.config.units.find((u) => u.id === state.config.activeUnitId) ||
-      state.config.units[0] || {
-        id: 'principal',
-        name: 'Unidade Principal',
-        city: state.config.name,
-        address: 'Configure o endereço no Painel da Loja',
-      }
-    );
-  }
-
-  async function apiFetch(url, options) {
-    const res = await fetch(url, {
-      headers: { 'Content-Type': 'application/json' },
-      ...options,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || 'Erro ao comunicar com o servidor.');
-    }
-    return data;
-  }
-
-  function getLocalConfig() {
-    const saved = readStorage(STORAGE_KEYS.config, {});
-    const units =
-      Array.isArray(saved.units) && saved.units.length > 0
-        ? saved.units
-        : DEFAULT_STORE_CONFIG.units;
-    const activeUnitId = units.some((u) => u.id === saved.activeUnitId)
-      ? saved.activeUnitId
-      : units[0].id;
-    return {
-      ...DEFAULT_STORE_CONFIG,
-      ...saved,
-      units,
-      activeUnitId,
-      hours:
-        Array.isArray(saved.hours) && saved.hours.length === 7
-          ? saved.hours
-          : DEFAULT_STORE_CONFIG.hours,
-    };
-  }
-
-  function getLocalOrders() {
-    const list = readStorage(STORAGE_KEYS.orders, []);
-    return Array.isArray(list) ? list : [];
-  }
-
-  async function detectBackendMode() {
-    const params = new URLSearchParams(location.search);
-    if (
-      params.get('mode') === 'static' ||
-      location.hostname.endsWith('.github.io') ||
-      location.protocol === 'file:'
-    ) {
-      state.backendMode = 'static';
-      return 'static';
-    }
-    try {
-      const res = await fetch('api/health', { cache: 'no-store' });
-      const ct = res.headers.get('content-type') || '';
-      if (res.ok && ct.includes('application/json')) {
-        const json = await res.json().catch(() => null);
-        if (json && json.ok === true) {
-          state.backendMode = 'api';
-          return 'api';
-        }
-      }
-    } catch {
-      // fall back cleanly to static mode
-    }
-    state.backendMode = 'static';
-    return 'static';
-  }
-
-  const storeService = {
-    async getConfig() {
-      if (state.backendMode === 'api') return apiFetch('api/config');
-      return getLocalConfig();
-    },
-    async saveConfig(payload) {
-      if (state.backendMode === 'api') {
-        return apiFetch('api/config', {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
-      }
-      const cur = getLocalConfig();
-      const next = {
-        ...cur,
-        whatsapp: payload.whatsapp !== undefined ? payload.whatsapp : cur.whatsapp,
-        deliveryFee:
-          payload.deliveryFee !== undefined ? payload.deliveryFee : cur.deliveryFee,
-        deliveryTime:
-          payload.deliveryTime !== undefined ? payload.deliveryTime : cur.deliveryTime,
-        pickupTime:
-          payload.pickupTime !== undefined ? payload.pickupTime : cur.pickupTime,
-        statusMode: payload.statusMode || cur.statusMode,
-        promoText: payload.promoText !== undefined ? payload.promoText : cur.promoText,
-        units: payload.unit
-          ? cur.units.map((u) =>
-              u.id === cur.activeUnitId
-                ? {
-                    ...u,
-                    name: payload.unit.name || u.name,
-                    address: payload.unit.address || u.address,
-                  }
-                : u
-            )
-          : cur.units,
-      };
-      writeStorage(STORAGE_KEYS.config, next);
-      return next;
-    },
-    async listOrders() {
-      if (state.backendMode === 'api') return apiFetch('api/orders');
-      const cfg = getLocalConfig();
-      return getLocalOrders().map((o) => decorateOrder(o, cfg));
-    },
-    async createOrder(payload) {
-      if (state.backendMode === 'api') {
-        return apiFetch('api/orders', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-      }
-      const cfg = getLocalConfig();
-      const list = getLocalOrders();
-      const order = buildOrderRecord(payload, cfg, list);
-      list.unshift(order);
-      writeStorage(STORAGE_KEYS.orders, list);
-      return decorateOrder(order, cfg);
-    },
-    async updateOrder(orderId, patch) {
-      if (state.backendMode === 'api') {
-        return apiFetch(`api/orders/${encodeURIComponent(orderId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify(patch),
-        });
-      }
-      const cfg = getLocalConfig();
-      const list = getLocalOrders();
-      const idx = list.findIndex((o) => o.id === orderId);
-      if (idx === -1) throw new Error('Pedido não encontrado.');
-      const next = {
-        ...list[idx],
-        ...patch,
-        updatedAt: new Date().toISOString(),
-      };
-      list[idx] = next;
-      writeStorage(STORAGE_KEYS.orders, list);
-      return decorateOrder(next, cfg);
-    },
-    async deleteOrder(orderId) {
-      if (state.backendMode === 'api') {
-        return apiFetch(`api/orders/${encodeURIComponent(orderId)}`, {
-          method: 'DELETE',
-        });
-      }
-      const list = getLocalOrders();
-      const next = list.filter((o) => o.id !== orderId);
-      if (next.length === list.length) throw new Error('Pedido não encontrado.');
-      writeStorage(STORAGE_KEYS.orders, next);
-      return { ok: true };
-    },
-  };
-
-  async function loadConfig() {
-    try {
-      state.config = await storeService.getConfig();
-    } catch {
-      // keep defaults if server offline momentarily
-    }
-    renderStoreHeader();
-  }
-
-  async function loadOrders() {
-    try {
-      state.orders = await storeService.listOrders();
-    } catch {
-      // ignore transient errors
-    }
-    renderBadges();
-    if (state.view === 'orders') renderOrdersView();
-  }
-
-  function computeBagSummary() {
-    let count = 0;
-    let subtotal = 0;
-    let hasConsultItems = false;
-    for (const entry of state.bag) {
-      const product = MENU_MAP.get(entry.id);
-      if (!product) continue;
-      count += entry.qty;
-      let extrasSum = 0;
-      if (product.allowExtras) {
-        for (const eid of entry.extraIds || []) {
-          const addon = ADDON_MAP.get(eid);
-          if (addon) extrasSum += addon.price;
-        }
-      }
-      if (product.price !== null) {
-        subtotal += (product.price + extrasSum) * entry.qty;
-      } else {
-        hasConsultItems = true;
-        subtotal += extrasSum * entry.qty;
-      }
-    }
-    const fee =
-      state.deliveryMode === 'entrega' && count > 0
-        ? Number(state.config.deliveryFee) || 0
-        : 0;
-    return {
-      count,
-      subtotal: Math.round(subtotal * 100) / 100,
-      deliveryFee: fee,
-      total: Math.round((subtotal + fee) * 100) / 100,
-      hasConsultItems,
-    };
+  function loadBagForStore() {
+    state.bag = readStorage(bagKeyFor(state.activeSlug), []);
+    if (!Array.isArray(state.bag)) state.bag = [];
   }
 
   function saveBag() {
-    writeStorage(STORAGE_KEYS.bag, state.bag);
+    writeStorage(bagKeyFor(state.activeSlug), state.bag);
     renderBadges();
     renderMenuSections();
   }
 
+  function qtyInBag(itemId) {
+    return state.bag
+      .filter((e) => e.id === itemId)
+      .reduce((sum, e) => sum + (Number(e.qty) || 0), 0);
+  }
+
+  function computeBagSummary() {
+    const pMap = productMap();
+    const aMap = addonMap();
+    let count = 0;
+    let subtotal = 0;
+    let hasConsultItems = false;
+
+    for (const entry of state.bag) {
+      const product = pMap.get(entry.id);
+      if (!product) continue;
+      const qty = Math.max(1, Number(entry.qty) || 1);
+      count += qty;
+      let extrasSum = 0;
+      if (product.allowExtras) {
+        for (const eid of entry.extraIds || []) {
+          const addon = aMap.get(eid);
+          if (addon && addon.available !== false) extrasSum += Number(addon.price) || 0;
+        }
+      }
+      if (product.price !== null && product.price !== undefined) {
+        subtotal += (Number(product.price) + extrasSum) * qty;
+      } else {
+        hasConsultItems = true;
+        subtotal += extrasSum * qty;
+      }
+    }
+
+    const zone = state.deliveryMode === 'entrega' ? getSelectedZone() : null;
+    const fee =
+      state.deliveryMode === 'entrega' && count > 0
+        ? zone
+          ? Number(zone.fee) || 0
+          : Number(state.store.deliveryFee) || 0
+        : 0;
+
+    return {
+      count,
+      subtotal: Math.round(subtotal * 100) / 100,
+      deliveryFee: Math.round(fee * 100) / 100,
+      total: Math.round((subtotal + fee) * 100) / 100,
+      hasConsultItems,
+      zone,
+    };
+  }
+
+  /* Data Loading */
+  async function loadPublicStores() {
+    try {
+      state.publicStores = await API.listPublicStores();
+    } catch {
+      state.publicStores = [];
+    }
+    renderStoreSwitcher();
+  }
+
+  async function loadBootstrap(slug) {
+    const targetSlug = slug || state.activeSlug || 'lu-burguers';
+    try {
+      const data = await API.getStoreBootstrap(targetSlug);
+      state.activeSlug = data.store.slug;
+      writeStorage(STORAGE_KEYS.activeSlug, state.activeSlug);
+      state.store = data.store;
+      state.categories = Array.isArray(data.categories) ? data.categories : [];
+      state.products = Array.isArray(data.products) ? data.products : [];
+      state.addons = Array.isArray(data.addons) ? data.addons : [];
+      state.zones = Array.isArray(data.zones) ? data.zones : [];
+      state.photos = Array.isArray(data.photos) ? data.photos : [];
+      if (!activeZones().some((z) => z.id === state.selectedZoneId)) {
+        state.selectedZoneId = activeZones()[0]?.id || '';
+      }
+      if (!state.categories.some((c) => c.id === state.activeCategory)) {
+        state.activeCategory = state.categories[0]?.id || 'destaques';
+      }
+      applyStoreTheme();
+    } catch (err) {
+      if (targetSlug !== 'lu-burguers') {
+        return loadBootstrap('lu-burguers');
+      }
+      showToast(err.message || 'Erro ao carregar dados da loja.');
+    }
+    loadBagForStore();
+    renderStoreHeader();
+    renderCategoryPills();
+    renderMenuSections();
+    renderBadges();
+    renderStoreSwitcher();
+  }
+
+  async function loadOrders() {
+    if (!state.user) {
+      state.orders = [];
+      renderBadges();
+      return;
+    }
+    try {
+      state.orders = await API.listOrders(state.activeSlug);
+    } catch {
+      state.orders = [];
+    }
+    renderBadges();
+    if (state.view === 'orders') renderOrdersView();
+    if (state.view === 'storePanel' && state.storeTab === 'orders') renderStorePanelBody();
+  }
+
+  async function loadChatData() {
+    if (!state.user) {
+      state.chatThreads = [];
+      state.chatMessages = [];
+      state.chatUnreadCount = 0;
+      renderBadges();
+      return;
+    }
+    try {
+      if (isManager()) {
+        const res = await API.listMessageThreads(state.activeSlug);
+        state.chatThreads = res.threads || [];
+        state.chatUnreadCount = Number(res.unreadCount) || 0;
+        if (state.activeChatPhone) {
+          const msgRes = await API.listMessages(state.activeSlug, state.activeChatPhone);
+          state.chatMessages = msgRes.messages || [];
+        } else if (state.chatThreads.length > 0 && state.view === 'storePanel' && state.storeTab === 'messages') {
+          state.activeChatPhone = state.chatThreads[0].customerPhone;
+          state.activeChatName = state.chatThreads[0].customerName;
+          const msgRes = await API.listMessages(state.activeSlug, state.activeChatPhone);
+          state.chatMessages = msgRes.messages || [];
+        }
+      } else {
+        const res = await API.listMessages(state.activeSlug);
+        state.chatMessages = res.messages || [];
+        state.chatUnreadCount = Number(res.unreadCount) || 0;
+      }
+    } catch {
+      // ignore transient chat errors
+    }
+    renderBadges();
+    if (state.view === 'chat') renderChatView();
+    if (state.view === 'storePanel' && state.storeTab === 'messages') renderStorePanelBody();
+  }
+
+  async function loadPlatformData() {
+    if (!isAdmin()) return;
+    try {
+      const [overview, users, audit] = await Promise.all([
+        API.getPlatformOverview(),
+        API.listPlatformUsers(state.platformUserFilter === 'all' ? undefined : state.platformUserFilter),
+        API.listAuditLogs(60),
+      ]);
+      state.platformOverview = overview;
+      state.platformUsers = users;
+      state.platformAudit = audit;
+    } catch (err) {
+      showToast(err.message);
+    }
+    if (state.view === 'platformPanel') renderPlatformPanelBody();
+  }
+
+  /* Navigation & Chrome */
+  function renderStoreSwitcher() {
+    const el = document.getElementById('sidebarStoreSwitcher');
+    if (!el) return;
+    const list = state.publicStores;
+    if (list.length <= 1 && !isAdmin()) {
+      el.classList.add('hidden');
+      return;
+    }
+    const items = isAdmin() && state.platformOverview?.stores?.length
+      ? state.platformOverview.stores
+      : list;
+    if (items.length <= 1) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = `<select id="storeSwitchSelect" aria-label="Selecionar estabelecimento">
+      ${items.map((s) => `<option value="${escapeHtml(s.slug)}" ${s.slug === state.activeSlug ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+    </select>`;
+  }
+
   function renderBadges() {
-    const bagSum = computeBagSummary();
+    const sum = computeBagSummary();
     const sBag = document.getElementById('sidebarBagCount');
-    const mBag = document.getElementById('mobileBagCount');
-    if (bagSum.count > 0) {
-      sBag.textContent = String(bagSum.count);
-      sBag.classList.remove('hidden');
-      mBag.textContent = String(bagSum.count);
-      mBag.classList.remove('hidden');
-    } else {
-      sBag.classList.add('hidden');
-      mBag.classList.add('hidden');
+    if (sBag) {
+      sBag.textContent = String(sum.count);
+      sBag.classList.toggle('hidden', sum.count === 0);
+    }
+
+    const floatingBar = document.getElementById('floatingBagBar');
+    if (floatingBar) {
+      const showFloat = sum.count > 0 && state.view === 'menu';
+      floatingBar.classList.toggle('hidden', !showFloat);
+      document.getElementById('floatingBagCount').textContent = String(sum.count);
+      document.getElementById('floatingBagTotal').textContent =
+        M.formatBRL(sum.total) + (sum.hasConsultItems ? '+' : '');
     }
 
     const newCount = state.orders.filter((o) => o.status === 'novo').length;
     const sOrd = document.getElementById('sidebarOrdersBadge');
     const mOrd = document.getElementById('mobileOrdersBadge');
-    const stOrd = document.getElementById('storeNewCountBadge');
-    for (const el of [sOrd, mOrd, stOrd]) {
+    const stBadge = document.getElementById('sidebarStoreBadge');
+
+    if (sOrd) {
+      sOrd.textContent = String(newCount);
+      sOrd.classList.toggle('hidden', newCount === 0 || isManager());
+    }
+    if (mOrd) {
+      mOrd.textContent = String(newCount);
+      mOrd.classList.toggle('hidden', newCount === 0);
+    }
+    if (stBadge) {
+      stBadge.textContent = String(newCount);
+      stBadge.classList.toggle('hidden', newCount === 0);
+    }
+
+    const sChat = document.getElementById('sidebarChatBadge');
+    const mChat = document.getElementById('mobileChatBadge');
+    const stChatDot = document.getElementById('storeChatDot');
+    for (const el of [sChat, mChat, stChatDot]) {
       if (!el) continue;
-      if (newCount > 0) {
-        el.textContent = String(newCount);
-        el.classList.remove('hidden');
+      el.textContent = String(state.chatUnreadCount);
+      el.classList.toggle('hidden', state.chatUnreadCount <= 0);
+    }
+
+    // Role visibility
+    const showStore = isManager();
+    const showPlatform = isAdmin();
+    document.getElementById('sidebarStaffDivider')?.classList.toggle('hidden', !showStore && !showPlatform);
+    document.getElementById('navStorePanel')?.classList.toggle('hidden', !showStore);
+    document.getElementById('navPlatformPanel')?.classList.toggle('hidden', !showPlatform);
+
+    const mobPanel = document.getElementById('mobNavPanel');
+    const mobPanelLabel = document.getElementById('mobNavPanelLabel');
+    if (mobPanel && mobPanelLabel) {
+      if (showPlatform) {
+        mobPanel.classList.remove('hidden');
+        mobPanel.dataset.nav = 'platformPanel';
+        mobPanelLabel.textContent = 'Gestão';
+      } else if (showStore) {
+        mobPanel.classList.remove('hidden');
+        mobPanel.dataset.nav = 'storePanel';
+        mobPanelLabel.textContent = 'Loja';
       } else {
-        el.classList.add('hidden');
+        mobPanel.classList.add('hidden');
       }
     }
 
+    // Account footer
     const accTitle = document.getElementById('accountTitle');
     const accSub = document.getElementById('accountSub');
     const accAvatar = document.getElementById('accountAvatar');
-    if (state.user && state.user.phone) {
+    if (state.user) {
       accTitle.textContent = state.user.name || 'Minha conta';
-      accSub.textContent = '+55 ' + formatBrPhone(state.user.phone);
-      const init = (state.user.name || 'U').trim().charAt(0).toUpperCase();
-      accAvatar.textContent = init;
+      accSub.textContent =
+        state.user.role === 'platform_admin'
+          ? 'Gestão da Plataforma'
+          : state.user.role === 'store_owner'
+            ? 'Responsável da Loja'
+            : '+55 ' + M.formatBrPhone(state.user.phone);
+      accAvatar.textContent = (state.user.name || 'U').trim().charAt(0).toUpperCase();
     } else {
       accTitle.textContent = 'Entrar';
-      accSub.textContent = 'Peça com a sua conta';
+      accSub.textContent = 'Cliente, loja ou gestão';
       accAvatar.innerHTML =
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/></svg>';
     }
   }
 
   function renderStoreHeader() {
-    document.getElementById('sidebarBrandName').textContent = state.config.name;
-    document.getElementById('storeName').textContent = state.config.name;
-    const badgeEl = document.getElementById('bannerBadge');
-    const unit = getActiveUnit();
-    if (badgeEl) {
-      badgeEl.textContent = `${state.config.since || 'Desde 2001'} · ${(unit.city || 'Pindamonhangaba').replace(/\s*-\s*SP$/i, '')}`;
-    }
-    document.getElementById('storeSubtitle').textContent = state.config.subtitle;
-    document.getElementById('storeRating').innerHTML = `<span>★ ${escapeHtml(state.config.rating)}</span><span class="muted-count">(${escapeHtml(state.config.reviewCount)})</span>`;
+    const s = state.store;
+    document.getElementById('sidebarBrandName').textContent = s.name;
+    document.getElementById('sidebarBrandLogo').src = safeSrc(s.logoUrl, 'img/logo_hd.png');
+    document.getElementById('storeName').textContent = s.name;
+    document.getElementById('storeLogoImg').src = safeSrc(s.logoUrl, 'img/logo_hd.png');
+    document.getElementById('storeSubtitle').textContent = s.subtitle || '';
 
-    const promoText = String(state.config.promoText || '').trim();
+    const bannerEl = document.getElementById('storeBanner');
+    if (bannerEl) {
+      const bUrl = safeSrc(s.bannerUrl, 'img/salao.jpg');
+      bannerEl.style.backgroundImage = `linear-gradient(180deg, rgba(20, 15, 12, 0.22) 0%, rgba(20, 15, 12, 0.66) 100%), url('${bUrl.replace(/'/g, '%27')}')`;
+      bannerEl.style.backgroundPosition = 'center 42%';
+      bannerEl.style.backgroundSize = 'cover';
+    }
+
+    const badgeEl = document.getElementById('bannerBadge');
+    if (badgeEl) {
+      const cityShort = (s.city || 'Pindamonhangaba').replace(/\s*-\s*SP$/i, '');
+      badgeEl.textContent = `${s.since || 'Desde 2001'} · ${cityShort}`;
+    }
+
+    document.getElementById('storeRating').innerHTML = `<span>★ ${escapeHtml(s.rating || '5,0')}</span><span class="muted-count">(${escapeHtml(s.reviewCount ?? 0)})</span>`;
+
+    const promoText = String(s.promoText || '').trim();
     const promoBar = document.getElementById('storePromoBar');
     if (promoBar) {
       promoBar.classList.toggle('hidden', !promoText);
       document.getElementById('storePromoText').textContent = promoText;
     }
 
+    const zones = activeZones();
+    const minFee = zones.length
+      ? Math.min(...zones.map((z) => Number(z.fee) || 0))
+      : Number(s.deliveryFee) || 0;
+    const avgPrep = s.effectivePrepMinutes || s.avgPrepMinutes || 20;
+
     document.getElementById('storeMetaRow').innerHTML = `
       <span class="meta-item">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        ${escapeHtml(state.config.deliveryTime)}
+        ~${escapeHtml(avgPrep)} min preparo
       </span>
       <span class="meta-item">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 7h12l1 13H5L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
-        Retirada ${escapeHtml(state.config.pickupTime)}
+        Retirada ${escapeHtml(s.pickupTime || '15–25 min')}
       </span>
       <span class="meta-item">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6h3l2 5h-5V6zM5.5 17.5L9 10h6"/></svg>
-        <strong>a partir de ${escapeHtml(formatBRL(state.config.deliveryFee))}</strong>
+        Entrega <strong>a partir de ${escapeHtml(M.formatBRL(minFee))}</strong>
       </span>
     `;
 
-    const addrEl = document.getElementById('storeAddressText');
-    if (addrEl) {
-      addrEl.textContent = unit.address || unit.city || 'Pindamonhangaba - SP';
-    }
+    document.getElementById('storeAddressText').textContent =
+      s.address || s.city || 'Pindamonhangaba - SP';
 
-    const open = isStoreOpenNow();
-    const statusBox = document.getElementById('statusBox');
-    statusBox.classList.toggle('is-open', open);
-    statusBox.classList.toggle('is-closed', !open);
+    const open = M.isStoreOpenAt(s, new Date());
+    const iconWrap = document.getElementById('statusIconWrap');
+    if (iconWrap) {
+      iconWrap.classList.toggle('is-open', open);
+      iconWrap.classList.toggle('is-closed', !open);
+    }
     document.getElementById('storeStatusText').textContent = open
       ? 'Aberto agora'
       : 'Fechado agora';
-
+    document.getElementById('hoursToggle').setAttribute('aria-expanded', String(state.hoursOpen));
+    document.getElementById('hoursToggleLabel').textContent = state.hoursOpen ? 'Ocultar' : 'Horários';
     const hoursList = document.getElementById('hoursList');
     hoursList.classList.toggle('hidden', !state.hoursOpen);
-    document.getElementById('hoursToggle').setAttribute('aria-expanded', String(state.hoursOpen));
-    document.getElementById('hoursToggleLabel').textContent = state.hoursOpen
-      ? 'Ver horários ⌃'
-      : 'Ver horários ⌄';
-    hoursList.innerHTML = state.config.hours
+    hoursList.innerHTML = (s.hours || [])
       .map(
-        (h) => `
-        <div class="hours-row">
-          <span>${escapeHtml(h.day)}</span>
-          <strong>${h.closed ? 'Fechado' : `${escapeHtml(h.open)} – ${escapeHtml(h.close)}`}</strong>
-        </div>`
+        (h) => `<div class="hours-row"><span>${escapeHtml(h.day)}</span><strong>${h.closed ? 'Fechado' : `${escapeHtml(h.open)} – ${escapeHtml(h.close)}`}</strong></div>`
       )
       .join('');
 
+    // Photos gallery
+    const spaceBox = document.getElementById('spaceBox');
     const spaceBody = document.getElementById('spaceBody');
-    const spaceToggle = document.getElementById('spaceToggle');
-    const spaceToggleLabel = document.getElementById('spaceToggleLabel');
-    if (spaceBody && spaceToggle && spaceToggleLabel) {
+    const spaceGallery = document.getElementById('spaceGallery');
+    if (spaceBox) {
+      const hasPhotos = state.photos.length > 0;
+      spaceBox.classList.toggle('hidden', !hasPhotos);
+      if (hasPhotos && spaceGallery) {
+        spaceGallery.innerHTML = state.photos
+          .map(
+            (ph) => `
+          <figure class="space-photo">
+            <img loading="lazy" decoding="async" src="${escapeHtml(safeSrc(ph.url))}" alt="${escapeHtml(ph.caption || s.name)}">
+            <figcaption>${escapeHtml(ph.caption || s.name)}</figcaption>
+          </figure>`
+          )
+          .join('');
+      }
+    }
+    if (spaceBody) {
       spaceBody.classList.toggle('hidden', !state.spaceOpen);
-      spaceToggle.setAttribute('aria-expanded', String(state.spaceOpen));
-      spaceToggleLabel.textContent = state.spaceOpen ? 'Ocultar fotos ⌃' : 'Ver fotos ⌄';
+      document.getElementById('spaceToggle').setAttribute('aria-expanded', String(state.spaceOpen));
+      document.getElementById('spaceToggleLabel').textContent = state.spaceOpen ? 'Ocultar' : 'Ver fotos';
     }
 
-    const waDigits = digitsOnly(state.config.whatsapp);
-    const waHref = waDigits ? `https://wa.me/${waDigits.startsWith('55') ? waDigits : '55' + waDigits}` : '';
-    const waText = waDigits ? formatBrPhone(waDigits) : '';
-    const igHandle = state.config.instagram || '';
+    const waIntl = M.toBrPhoneIntl(s.whatsapp);
+    const waHref = waIntl ? `https://wa.me/${waIntl}` : '';
+    const waText = waIntl ? M.formatBrPhone(s.whatsapp) : '';
+    const igHandle = s.instagram || '';
     const igHref = igHandle ? `https://instagram.com/${encodeURIComponent(igHandle.replace(/^@/, ''))}` : '';
-    const fbHandle = state.config.facebook || '';
+    const fbHandle = s.facebook || '';
     const fbHref = fbHandle ? `https://facebook.com/${encodeURIComponent(fbHandle.replace(/^\//, ''))}` : '';
-    const landline = state.config.phoneLandline || '';
+    const landline = s.phoneLandline || '';
 
     const spaceContacts = document.getElementById('spaceContacts');
     if (spaceContacts) {
       spaceContacts.innerHTML = [
         waHref ? `<a class="space-chip" href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer">WhatsApp ${escapeHtml(waText)}</a>` : '',
-        landline ? `<span class="space-chip">Disk Lanches ${escapeHtml(landline)}</span>` : '',
+        landline ? `<span class="space-chip">Disk ${escapeHtml(landline)}</span>` : '',
         igHref ? `<a class="space-chip" href="${escapeHtml(igHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(igHandle)}</a>` : '',
         fbHref ? `<a class="space-chip" href="${escapeHtml(fbHref)}" target="_blank" rel="noopener noreferrer">fb${escapeHtml(fbHandle)}</a>` : '',
       ].filter(Boolean).join('');
     }
 
-    const storeFooter = document.getElementById('storeFooter');
-    if (storeFooter) {
-      storeFooter.innerHTML = `
-        <span><strong>${escapeHtml(state.config.name)}</strong> · ${escapeHtml(state.config.since || 'Desde 2001')} · ${escapeHtml(unit.city || 'Pindamonhangaba - SP')}</span>
+    const footer = document.getElementById('storeFooter');
+    if (footer) {
+      footer.innerHTML = `
+        <span><strong>${escapeHtml(s.name)}</strong> · ${escapeHtml(s.since || '')} · ${escapeHtml(s.city || '')}</span>
         <div class="footer-links">
           ${waHref ? `<a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer">WhatsApp: ${escapeHtml(waText)}</a>` : ''}
           ${landline ? `<span>Disk: ${escapeHtml(landline)}</span>` : ''}
           ${igHref ? `<a href="${escapeHtml(igHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(igHandle)}</a>` : ''}
-          ${fbHref ? `<a href="${escapeHtml(fbHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(fbHandle)}</a>` : ''}
         </div>
       `;
     }
   }
 
   function renderCategoryPills() {
+    const visibleCats = state.categories.filter((c) => c.active !== false);
     const container = document.getElementById('catPills');
-    container.innerHTML = CATEGORIES.map(
-      (cat) =>
-        `<button type="button" class="cat-pill ${state.activeCategory === cat.id ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}" role="tab" aria-selected="${state.activeCategory === cat.id}">${escapeHtml(cat.label)}</button>`
-    ).join('');
-  }
-
-  function qtyInBag(itemId) {
-    return state.bag
-      .filter((entry) => entry.id === itemId)
-      .reduce((sum, entry) => sum + entry.qty, 0);
+    container.innerHTML = visibleCats
+      .map(
+        (cat) =>
+          `<button type="button" class="cat-pill ${state.activeCategory === cat.id ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}" role="tab" aria-selected="${state.activeCategory === cat.id}">${escapeHtml(cat.label)}</button>`
+      )
+      .join('');
   }
 
   function renderProductCard(item) {
     const priceText =
-      item.price !== null ? formatBRL(item.price) : 'Consulte o preço';
+      item.price !== null && item.price !== undefined
+        ? M.formatBRL(item.price)
+        : 'Consulte';
     const qty = qtyInBag(item.id);
+    const soldOut = item.available === false;
     return `
-      <button type="button" class="product-card" data-open-item="${escapeHtml(item.id)}">
+      <button type="button" class="product-card ${soldOut ? 'is-soldout' : ''}" data-open-item="${escapeHtml(item.id)}" ${soldOut ? 'disabled' : ''}>
         <div class="product-info">
           <h3 class="product-name">${escapeHtml(item.name)}</h3>
           <p class="product-desc">${escapeHtml(item.description || '')}</p>
           <div class="product-bottom">
             <span class="product-price">${escapeHtml(priceText)}</span>
+            ${soldOut ? '<span class="product-soldout-pill">Esgotado</span>' : `<span class="product-meta-tag">~${escapeHtml(item.prepTimeMinutes || 15)} min</span>`}
             ${qty > 0 ? `<span class="product-qty-pill">${qty} na sacola</span>` : ''}
           </div>
         </div>
@@ -562,12 +652,13 @@
     const q = state.searchQuery.trim().toLowerCase();
 
     if (q) {
-      const matched = MENU_ITEMS.filter(
+      const matched = state.products.filter(
         (item) =>
           item.name.toLowerCase().includes(q) ||
-          (item.description || '').toLowerCase().includes(q)
+          (item.description || '').toLowerCase().includes(q) ||
+          (Array.isArray(item.ingredients) && item.ingredients.some((i) => i.toLowerCase().includes(q)))
       );
-      if (matched.length === 0) {
+      if (!matched.length) {
         container.innerHTML = `
           <div class="empty-state">
             <h3>Nenhum item encontrado</h3>
@@ -586,44 +677,86 @@
       return;
     }
 
-    const sectionsHtml = CATEGORIES.map((cat) => {
-      const items =
-        cat.id === 'destaques'
-          ? MENU_ITEMS.filter((i) => i.featured)
-          : MENU_ITEMS.filter((i) => i.category === cat.id);
-      if (items.length === 0) return '';
-      return `
-        <div class="menu-section" id="sec-${escapeHtml(cat.id)}">
-          <h2 class="menu-section-title">${escapeHtml(cat.label)}</h2>
-          <div class="products-grid">${items.map(renderProductCard).join('')}</div>
-        </div>
-      `;
-    }).join('');
+    const visibleCats = state.categories.filter((c) => c.active !== false);
+    const html = visibleCats
+      .map((cat) => {
+        const items =
+          cat.id === 'destaques'
+            ? state.products.filter((i) => i.featured)
+            : state.products.filter((i) => i.category === cat.id);
+        if (!items.length) return '';
+        return `
+          <div class="menu-section" id="sec-${escapeHtml(cat.id)}">
+            <h2 class="menu-section-title">${escapeHtml(cat.label)}</h2>
+            <div class="products-grid">${items.map(renderProductCard).join('')}</div>
+          </div>
+        `;
+      })
+      .join('');
 
-    container.innerHTML = sectionsHtml;
+    container.innerHTML =
+      html ||
+      '<div class="empty-state"><h3>Cardápio em atualização</h3><p>Logo teremos novidades por aqui.</p></div>';
   }
 
   function switchView(viewName) {
+    if (viewName === 'storePanel' && !isManager()) {
+      showToast('Entre com sua conta da loja para acessar o painel.');
+      return switchView('auth');
+    }
+    if (viewName === 'platformPanel' && !isAdmin()) {
+      showToast('Acesso restrito à Gestão da Plataforma.');
+      return switchView('menu');
+    }
     if (viewName === 'auth' && state.view !== 'auth') {
       state.prevView = state.view;
       state.authStep = 'phone';
-      state.authPhoneDraft = state.user ? formatBrPhone(state.user.phone) : '';
+      state.authPhoneDraft = state.user?.phone ? M.formatBrPhone(state.user.phone) : '';
     }
+
     state.view = viewName;
-
-    document.getElementById('viewMenu').classList.toggle('hidden', viewName !== 'menu');
-    document.getElementById('viewOrders').classList.toggle('hidden', viewName !== 'orders');
-    document.getElementById('viewProfile').classList.toggle('hidden', viewName !== 'profile');
-    document.getElementById('viewAuth').classList.toggle('hidden', viewName !== 'auth');
-
+    const map = {
+      menu: 'viewMenu',
+      orders: 'viewOrders',
+      chat: 'viewChat',
+      profile: 'viewProfile',
+      storePanel: 'viewStorePanel',
+      platformPanel: 'viewPlatformPanel',
+      auth: 'viewAuth',
+    };
+    Object.entries(map).forEach(([k, id]) => {
+      document.getElementById(id)?.classList.toggle('hidden', k !== viewName);
+    });
     document.querySelectorAll('[data-nav]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.nav === viewName);
     });
+
+    renderBadges();
 
     if (viewName === 'orders') {
       renderOrdersView();
       loadOrders();
       startPolling();
+    } else if (viewName === 'chat') {
+      renderChatView();
+      loadChatData().then(() => {
+        if (state.user && state.user.role === 'customer' && state.chatUnreadCount > 0) {
+          API.markMessagesRead(state.activeSlug).then(() => {
+            state.chatUnreadCount = 0;
+            renderBadges();
+          });
+        }
+      });
+      startPolling();
+    } else if (viewName === 'storePanel') {
+      renderStorePanel();
+      Promise.all([loadOrders(), loadChatData()]);
+      if (state.storeTab === 'settings') renderStorePanelBody();
+      startPolling();
+    } else if (viewName === 'platformPanel') {
+      renderPlatformPanel();
+      loadPlatformData();
+      stopPolling();
     } else {
       stopPolling();
     }
@@ -636,10 +769,14 @@
 
   function startPolling() {
     stopPolling();
-    if (state.backendMode !== 'api') return;
+    if (API.getMode() !== 'api') return;
     pollTimer = setInterval(() => {
-      if (state.view === 'orders' && state.backendMode === 'api' && !document.hidden) {
+      if (document.hidden || !state.user) return;
+      if (state.view === 'orders') loadOrders();
+      if (state.view === 'chat') loadChatData();
+      if (state.view === 'storePanel') {
         loadOrders();
+        loadChatData();
       }
     }, 10000);
   }
@@ -653,13 +790,13 @@
 
   /* Item Customization Modal */
   function openItemModal(itemId) {
-    const item = MENU_MAP.get(itemId);
-    if (!item) return;
+    const item = productMap().get(itemId);
+    if (!item || item.available === false) return;
     state.modalItem = item;
     state.modalQty = 1;
     state.modalExtras = new Set();
+    state.modalRemovedIng = new Set();
     state.modalNotes = '';
-
     renderItemModal();
     document.getElementById('itemModal').classList.remove('hidden');
   }
@@ -670,59 +807,84 @@
   }
 
   function computeModalUnitTotal() {
-    if (!state.modalItem) return { unit: null, extrasSum: 0 };
+    const item = state.modalItem;
+    if (!item) return { unit: null, extrasSum: 0 };
+    const aMap = addonMap();
     let extrasSum = 0;
-    if (state.modalItem.allowExtras) {
+    if (item.allowExtras) {
       for (const eid of state.modalExtras) {
-        const addon = ADDON_MAP.get(eid);
-        if (addon) extrasSum += addon.price;
+        const addon = aMap.get(eid);
+        if (addon && addon.available !== false) extrasSum += Number(addon.price) || 0;
       }
     }
-    if (state.modalItem.price === null) {
-      return { unit: null, extrasSum };
-    }
-    return { unit: state.modalItem.price + extrasSum, extrasSum };
+    if (item.price === null || item.price === undefined) return { unit: null, extrasSum };
+    return { unit: Number(item.price) + extrasSum, extrasSum };
   }
 
   function renderItemModal() {
     const item = state.modalItem;
     if (!item) return;
     const priceLabel =
-      item.price !== null ? formatBRL(item.price) : 'Consulte o preço';
+      item.price !== null && item.price !== undefined
+        ? M.formatBRL(item.price)
+        : 'Consulte o preço';
+    const ingredients = Array.isArray(item.ingredients) ? item.ingredients : [];
 
-    const addonsHtml = item.allowExtras
+    const ingHtml = ingredients.length
       ? `
-        <div>
-          <p class="section-caption">Adicionais e preferências (opcional)</p>
-          <div class="addon-list">
-            ${ADDONS.map(
-              (a) => `
-              <label class="addon-row">
-                <span class="addon-row-left">
-                  <input type="checkbox" data-addon="${escapeHtml(a.id)}" ${state.modalExtras.has(a.id) ? 'checked' : ''}>
-                  <span>${escapeHtml(a.name)}</span>
-                </span>
-                <span class="product-price">${a.price > 0 ? '+ ' + escapeHtml(formatBRL(a.price)) : 'Grátis'}</span>
-              </label>`
-            ).join('')}
-          </div>
-        </div>`
+      <div>
+        <p class="section-caption">Ingredientes — toque para retirar</p>
+        <div class="chip-list">
+          ${ingredients
+            .map((ing) => {
+              const rem = state.modalRemovedIng.has(ing);
+              return `<button type="button" class="ing-chip ${rem ? 'removed' : ''}" data-toggle-ing="${escapeHtml(ing)}">${rem ? 'Sem ' : ''}${escapeHtml(ing)}</button>`;
+            })
+            .join('')}
+        </div>
+      </div>`
       : '';
+
+    const activeAddons = state.addons.filter((a) => a.available !== false);
+    const addonsHtml =
+      item.allowExtras && activeAddons.length
+        ? `
+      <div>
+        <p class="section-caption">Adicionais (opcional)</p>
+        <div class="addon-list">
+          ${activeAddons
+            .map(
+              (a) => `
+            <label class="addon-row">
+              <span class="addon-row-left">
+                <input type="checkbox" data-addon="${escapeHtml(a.id)}" ${state.modalExtras.has(a.id) ? 'checked' : ''}>
+                <span>${escapeHtml(a.name)}</span>
+              </span>
+              <span class="product-price">${Number(a.price) > 0 ? '+ ' + escapeHtml(M.formatBRL(a.price)) : 'Grátis'}</span>
+            </label>`
+            )
+            .join('')}
+        </div>
+      </div>`
+        : '';
 
     document.getElementById('itemModalBody').innerHTML = `
       ${renderThumb(item.image, item.name, 'thumb-lg')}
       <div>
-        <h2 id="itemModalTitle" style="margin:0;font-size:20px;font-weight:800">${escapeHtml(item.name)}</h2>
-        <p style="margin:6px 0 8px;font-size:13.5px;line-height:1.5;color:var(--muted)">${escapeHtml(item.description || '')}</p>
-        <strong class="product-price" style="font-size:16px">${escapeHtml(priceLabel)}</strong>
+        <h2 id="itemModalTitle" style="margin:0;font-size:21px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(item.name)}</h2>
+        <p style="margin:5px 0 8px;font-size:13.5px;line-height:1.45;color:var(--muted)">${escapeHtml(item.description || '')}</p>
+        <div style="display:flex;align-items:center;gap:10px">
+          <strong class="product-price" style="font-size:16px">${escapeHtml(priceLabel)}</strong>
+          <span class="product-meta-tag">Preparo ~${escapeHtml(item.prepTimeMinutes || 15)} min</span>
+        </div>
       </div>
+      ${ingHtml}
       ${addonsHtml}
       <div class="field">
-        <label for="itemNotesInput">Alguma observação?</label>
-        <textarea id="itemNotesInput" maxlength="180" placeholder="Ex.: carne bem passada, maionese à parte...">${escapeHtml(state.modalNotes)}</textarea>
+        <label for="itemNotesInput">Observações</label>
+        <textarea id="itemNotesInput" maxlength="180" placeholder="Ex.: ponto da carne, maionese à parte...">${escapeHtml(state.modalNotes)}</textarea>
       </div>
     `;
-
     updateItemModalFooter();
   }
 
@@ -733,9 +895,9 @@
     const { unit, extrasSum } = computeModalUnitTotal();
     const btn = document.getElementById('itemAddBtn');
     if (unit !== null) {
-      btn.textContent = `Adicionar · ${formatBRL(unit * state.modalQty)}`;
+      btn.textContent = `Adicionar · ${M.formatBRL(unit * state.modalQty)}`;
     } else if (extrasSum > 0) {
-      btn.textContent = `Adicionar · Sob consulta (+ ${formatBRL(extrasSum * state.modalQty)})`;
+      btn.textContent = `Adicionar · Consulta (+${M.formatBRL(extrasSum * state.modalQty)})`;
     } else {
       btn.textContent = 'Adicionar · Sob consulta';
     }
@@ -745,8 +907,9 @@
     const item = state.modalItem;
     if (!item) return;
     const extraIds = [...state.modalExtras].sort();
+    const removedIngredients = [...state.modalRemovedIng].sort();
     const notes = state.modalNotes.trim().slice(0, 180);
-    const signature = `${item.id}|${extraIds.join(',')}|${notes}`;
+    const signature = `${item.id}|${extraIds.join(',')}|${removedIngredients.join(',')}|${notes}`;
     const existing = state.bag.find((b) => b.signature === signature);
     if (existing) {
       existing.qty += state.modalQty;
@@ -756,20 +919,30 @@
         id: item.id,
         qty: state.modalQty,
         extraIds,
+        removedIngredients,
         notes,
       });
     }
     saveBag();
     closeItemModal();
-    showToast(`${item.name} adicionado à sacola!`);
+    showToast(`${item.name} adicionado à sacola`);
   }
 
-  /* Bag & Checkout Drawer */
+  /* Bag & Checkout */
   function openBagDrawer() {
     state.checkoutError = '';
-    if (!state.checkoutName && state.user?.name) state.checkoutName = state.user.name;
-    if (!state.checkoutPhone && state.user?.phone) state.checkoutPhone = formatBrPhone(state.user.phone);
-    if (!state.checkoutAddress && state.user?.address) state.checkoutAddress = state.user.address;
+    if (!state.checkoutName && state.user?.name && state.user.role === 'customer') {
+      state.checkoutName = state.user.name;
+    }
+    if (!state.checkoutPhone && state.user?.phone) {
+      state.checkoutPhone = M.formatBrPhone(state.user.phone);
+    }
+    if (!state.checkoutAddress && state.user?.defaultAddress) {
+      state.checkoutAddress = state.user.defaultAddress;
+    }
+    if (!state.selectedZoneId && state.user?.defaultZoneId) {
+      state.selectedZoneId = state.user.defaultZoneId;
+    }
     renderBagDrawer();
     document.getElementById('bagDrawer').classList.remove('hidden');
   }
@@ -781,13 +954,15 @@
   function renderBagDrawer() {
     const body = document.getElementById('bagDrawerBody');
     const summary = computeBagSummary();
+    const pMap = productMap();
+    const aMap = addonMap();
 
-    if (state.bag.length === 0) {
+    if (!state.bag.length) {
       body.innerHTML = `
-        <div class="empty-state" style="margin-top:24px">
+        <div class="empty-state" style="margin-top:16px">
           <h3>Sua sacola está vazia</h3>
-          <p>Escolha seus lanches, porções e bebidas no cardápio para montar seu pedido.</p>
-          <button type="button" class="btn-primary btn-sm" id="bagGoMenuBtn">Ver cardápio</button>
+          <p>Escolha seus lanches, porções, combos ou bebidas no cardápio.</p>
+          <button type="button" class="btn-primary btn-sm" id="bagGoMenuBtn">Explorar cardápio</button>
         </div>
       `;
       return;
@@ -795,22 +970,22 @@
 
     const itemsHtml = state.bag
       .map((entry, idx) => {
-        const product = MENU_MAP.get(entry.id);
+        const product = pMap.get(entry.id);
         if (!product) return '';
         let extrasSum = 0;
         const extraNames = [];
         for (const eid of entry.extraIds || []) {
-          const addon = ADDON_MAP.get(eid);
+          const addon = aMap.get(eid);
           if (addon) {
             extraNames.push(addon.name);
-            extrasSum += addon.price;
+            extrasSum += Number(addon.price) || 0;
           }
         }
         const priceLabel =
-          product.price !== null
-            ? formatBRL((product.price + extrasSum) * entry.qty)
+          product.price !== null && product.price !== undefined
+            ? M.formatBRL((Number(product.price) + extrasSum) * entry.qty)
             : extrasSum > 0
-              ? `Sob consulta (+${formatBRL(extrasSum * entry.qty)})`
+              ? `Consulta (+${M.formatBRL(extrasSum * entry.qty)})`
               : 'Sob consulta';
 
         return `
@@ -819,6 +994,7 @@
             <div class="bag-item-info">
               <div class="bag-item-title">${escapeHtml(product.name)}</div>
               ${extraNames.length ? `<div class="bag-item-meta">+ ${escapeHtml(extraNames.join(', '))}</div>` : ''}
+              ${entry.removedIngredients?.length ? `<div class="bag-item-meta">− Sem ${escapeHtml(entry.removedIngredients.join(', '))}</div>` : ''}
               ${entry.notes ? `<div class="bag-item-meta">Obs.: ${escapeHtml(entry.notes)}</div>` : ''}
               <div class="bag-item-actions">
                 <div class="mini-stepper">
@@ -834,53 +1010,76 @@
       })
       .join('');
 
-    const uName = state.checkoutName;
-    const uPhone = state.checkoutPhone;
-    const uAddr = state.checkoutAddress;
-    const consultTag = summary.hasConsultItems ? ' (+ itens sob consulta)' : '';
+    const zones = activeZones();
+    const avgPrep = state.store.effectivePrepMinutes || state.store.avgPrepMinutes || 20;
+    const estMinutes = summary.zone ? avgPrep + (Number(summary.zone.extraMinutes) || 0) : avgPrep + 15;
+    const consultTag = summary.hasConsultItems ? ' (+ consulta)' : '';
 
     body.innerHTML = `
       <div>${itemsHtml}</div>
 
       <div>
-        <p class="section-caption">Como deseja receber?</p>
-        <div class="pill-group cols-2">
-          <button type="button" class="choice-pill ${state.deliveryMode === 'entrega' ? 'active' : ''}" data-checkout-mode="entrega">Entrega</button>
-          <button type="button" class="choice-pill ${state.deliveryMode === 'retirada' ? 'active' : ''}" data-checkout-mode="retirada">Retirada na loja</button>
+        <p class="section-caption">Recebimento</p>
+        <div class="ios-segmented full" style="margin-bottom:0">
+          <button type="button" class="ios-seg-btn ${state.deliveryMode === 'entrega' ? 'active' : ''}" data-checkout-mode="entrega">Entrega</button>
+          <button type="button" class="ios-seg-btn ${state.deliveryMode === 'retirada' ? 'active' : ''}" data-checkout-mode="retirada">Retirada grátis</button>
         </div>
       </div>
+
+      ${
+        state.deliveryMode === 'entrega' && zones.length
+          ? `
+        <div>
+          <p class="section-caption">Região de entrega (frete calculado por região)</p>
+          <div class="zone-card-list">
+            ${zones
+              .map(
+                (z) => `
+              <button type="button" class="zone-choice ${summary.zone?.id === z.id ? 'active' : ''}" data-select-zone="${escapeHtml(z.id)}">
+                <div>
+                  <div class="zone-choice-title">${escapeHtml(z.name)}</div>
+                  ${z.neighborhoods ? `<div class="zone-choice-sub">${escapeHtml(z.neighborhoods)}</div>` : ''}
+                </div>
+                <span class="zone-choice-fee">${escapeHtml(M.formatBRL(z.fee))}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+        </div>`
+          : ''
+      }
 
       <form id="checkoutForm" style="display:flex;flex-direction:column;gap:12px">
         <div class="field">
           <label for="coName">Seu nome</label>
-          <input type="text" id="coName" required placeholder="Ex.: Maria Silva" value="${escapeHtml(uName)}">
+          <input type="text" id="coName" required placeholder="Ex.: Maria Silva" value="${escapeHtml(state.checkoutName)}">
         </div>
         <div class="field">
-          <label for="coPhone">Seu WhatsApp (para receber a confirmação)</label>
+          <label for="coPhone">Seu WhatsApp</label>
           <div class="phone-input-wrap">
             <span class="phone-prefix">+55</span>
-            <input type="tel" id="coPhone" required placeholder="(12) 90000-0000" value="${escapeHtml(uPhone)}">
+            <input type="tel" id="coPhone" required placeholder="(12) 90000-0000" value="${escapeHtml(state.checkoutPhone)}">
           </div>
         </div>
         ${
           state.deliveryMode === 'entrega'
             ? `
           <div class="field">
-            <label for="coAddress">Endereço de entrega</label>
-            <textarea id="coAddress" required placeholder="Rua, número, bairro e complemento">${escapeHtml(uAddr)}</textarea>
+            <label for="coAddress">Endereço completo</label>
+            <textarea id="coAddress" required placeholder="Rua, número, bairro e complemento">${escapeHtml(state.checkoutAddress)}</textarea>
           </div>`
             : `
-          <div class="promo-bar" style="background:var(--surface-cream);color:var(--ink-soft);border:1px solid var(--border)">
-            <span>Retirada em: <strong>${escapeHtml(getActiveUnit().name)}</strong> (${escapeHtml(state.config.pickupTime)})</span>
+          <div class="notice-bar" style="margin:0">
+            Retirada em <strong>${escapeHtml(state.store.city || state.store.name)}</strong> · Previsão ${escapeHtml(state.store.pickupTime || '15–25 min')}
           </div>`
         }
 
         <div>
-          <p class="section-caption">Forma de pagamento</p>
-          <div class="pill-group">
-            <button type="button" class="choice-pill ${state.checkoutPayment === 'pix' ? 'active' : ''}" data-pay="pix">Pix</button>
-            <button type="button" class="choice-pill ${state.checkoutPayment === 'cartao' ? 'active' : ''}" data-pay="cartao">Cartão</button>
-            <button type="button" class="choice-pill ${state.checkoutPayment === 'dinheiro' ? 'active' : ''}" data-pay="dinheiro">Dinheiro</button>
+          <p class="section-caption">Pagamento</p>
+          <div class="ios-segmented cols-3" style="margin-bottom:0">
+            <button type="button" class="ios-seg-btn ${state.checkoutPayment === 'pix' ? 'active' : ''}" data-pay="pix">Pix</button>
+            <button type="button" class="ios-seg-btn ${state.checkoutPayment === 'cartao' ? 'active' : ''}" data-pay="cartao">Cartão</button>
+            <button type="button" class="ios-seg-btn ${state.checkoutPayment === 'dinheiro' ? 'active' : ''}" data-pay="dinheiro">Dinheiro</button>
           </div>
         </div>
 
@@ -897,22 +1096,26 @@
         <div class="totals-box">
           <div class="totals-line">
             <span>Subtotal</span>
-            <span>${escapeHtml(formatBRL(summary.subtotal))}${consultTag}</span>
+            <span>${escapeHtml(M.formatBRL(summary.subtotal))}${consultTag}</span>
           </div>
           <div class="totals-line">
-            <span>Entrega</span>
-            <span>${state.deliveryMode === 'entrega' ? escapeHtml(formatBRL(summary.deliveryFee)) : 'Grátis'}</span>
+            <span>${state.deliveryMode === 'entrega' ? `Entrega${summary.zone ? ` · ${escapeHtml(summary.zone.name)}` : ''}` : 'Retirada'}</span>
+            <span>${state.deliveryMode === 'entrega' ? escapeHtml(M.formatBRL(summary.deliveryFee)) : 'Grátis'}</span>
+          </div>
+          <div class="totals-line">
+            <span>Previsão estimada</span>
+            <span>${state.deliveryMode === 'entrega' ? `~${estMinutes} min` : escapeHtml(state.store.pickupTime)}</span>
           </div>
           <div class="totals-line grand">
             <span>Total</span>
-            <span>${escapeHtml(formatBRL(summary.total))}${consultTag}</span>
+            <span>${escapeHtml(M.formatBRL(summary.total))}${consultTag}</span>
           </div>
         </div>
 
         ${state.checkoutError ? `<div class="form-error">${escapeHtml(state.checkoutError)}</div>` : ''}
 
         <button type="submit" class="btn-primary btn-block" ${state.checkoutSubmitting ? 'disabled' : ''}>
-          ${state.checkoutSubmitting ? 'Enviando pedido...' : 'Finalizar pedido'}
+          ${state.checkoutSubmitting ? 'Enviando pedido...' : 'Enviar pedido'}
         </button>
       </form>
     `;
@@ -922,13 +1125,13 @@
     e.preventDefault();
     if (state.checkoutSubmitting) return;
 
-    const name = (document.getElementById('coName')?.value || '').trim();
-    const phoneDigits = digitsOnly(document.getElementById('coPhone')?.value || '');
-    const address = (document.getElementById('coAddress')?.value || '').trim();
-    const changeFor = (document.getElementById('coChange')?.value || '').trim();
+    const name = (document.getElementById('coName')?.value || state.checkoutName).trim();
+    const phoneDigits = M.normalizeBrPhone(document.getElementById('coPhone')?.value || state.checkoutPhone);
+    const address = (document.getElementById('coAddress')?.value || state.checkoutAddress).trim();
+    const changeFor = (document.getElementById('coChange')?.value || state.checkoutChangeFor).trim();
 
     state.checkoutName = name;
-    state.checkoutPhone = formatBrPhone(phoneDigits);
+    state.checkoutPhone = M.formatBrPhone(phoneDigits);
     state.checkoutAddress = address;
     state.checkoutChangeFor = changeFor;
 
@@ -937,7 +1140,7 @@
       return renderBagDrawer();
     }
     if (phoneDigits.length < 10 || phoneDigits.length > 11) {
-      state.checkoutError = 'Informe um WhatsApp válido com DDD (10 ou 11 dígitos).';
+      state.checkoutError = 'Informe um WhatsApp válido com DDD.';
       return renderBagDrawer();
     }
     if (state.deliveryMode === 'entrega' && address.length < 5) {
@@ -945,14 +1148,16 @@
       return renderBagDrawer();
     }
 
+    const zone = state.deliveryMode === 'entrega' ? getSelectedZone() : null;
     state.checkoutError = '';
     state.checkoutSubmitting = true;
     renderBagDrawer();
 
     try {
-      const order = await storeService.createOrder({
+      const order = await API.createOrder(state.activeSlug, {
         customer: { name, phone: phoneDigits },
         deliveryMode: state.deliveryMode,
+        deliveryZoneId: zone ? zone.id : '',
         address,
         paymentMethod: state.checkoutPayment,
         changeFor,
@@ -960,22 +1165,23 @@
           id: b.id,
           qty: b.qty,
           extraIds: b.extraIds || [],
+          removedIngredients: b.removedIngredients || [],
           notes: b.notes || '',
         })),
       });
 
-      // Remember customer details for future orders
-      state.user = {
-        name,
-        phone: phoneDigits,
-        address: address || state.user?.address || '',
-      };
-      writeStorage(STORAGE_KEYS.user, state.user);
+      // Automatically ensure customer has a real session to view/edit/chat about their order
+      if (!state.user) {
+        const authRes = await API.loginCustomer({
+          phone: phoneDigits,
+          name,
+          address,
+          zoneId: zone ? zone.id : '',
+        });
+        state.user = authRes.user;
+      }
 
       state.bag = [];
-      state.checkoutName = name;
-      state.checkoutPhone = formatBrPhone(phoneDigits);
-      state.checkoutAddress = address || state.user?.address || '';
       state.checkoutChangeFor = '';
       state.checkoutSubmitting = false;
       saveBag();
@@ -991,14 +1197,8 @@
 
   /* Confirmation Modal */
   function openConfirmModal(order) {
-    const waUrl =
-      order.whatsapp?.customerToStoreUrl || order.whatsapp?.storeToCustomerUrl || '';
-    const waLabel = order.whatsapp?.hasStoreWhatsapp
-      ? 'Confirmar no WhatsApp da loja'
-      : 'Abrir resumo no meu WhatsApp';
-    const previewText = order.whatsapp?.hasStoreWhatsapp
-      ? order.whatsapp.storeText
-      : order.whatsapp?.confirmationText || '';
+    const waUrl = order.whatsapp?.customerToStoreUrl || '';
+    const previewText = order.whatsapp?.storeText || order.whatsapp?.confirmationText || '';
     const itemsHtml = (order.items || [])
       .map(
         (it) => `
@@ -1007,38 +1207,35 @@
           <div class="order-item-info">
             <div class="order-item-title">${it.qty}x ${escapeHtml(it.name)}</div>
             ${it.extras?.length ? `<div class="order-item-sub">+ ${escapeHtml(it.extras.map((x) => x.name).join(', '))}</div>` : ''}
+            ${it.removedIngredients?.length ? `<div class="order-item-sub">− Sem ${escapeHtml(it.removedIngredients.join(', '))}</div>` : ''}
             ${it.notes ? `<div class="order-item-sub">Obs.: ${escapeHtml(it.notes)}</div>` : ''}
           </div>
-          <span class="order-item-price">${it.unitPrice !== null ? escapeHtml(formatBRL(it.lineTotal)) : 'Sob consulta'}</span>
+          <span class="order-item-price">${it.unitPrice !== null ? escapeHtml(M.formatBRL(it.lineTotal)) : 'Consulta'}</span>
         </div>`
       )
       .join('');
 
     document.getElementById('confirmModalBody').innerHTML = `
       <div style="text-align:center;padding-top:6px">
-        <div style="display:inline-flex;width:54px;height:54px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);align-items:center;justify-content:center;font-size:26px;font-weight:800;margin-bottom:10px">✓</div>
-        <h2 style="margin:0;font-size:22px;font-weight:800">Pedido ${escapeHtml(order.code)} recebido!</h2>
-        <p style="margin:6px 0 0;font-size:13.5px;color:var(--muted)">Agora é só confirmar no WhatsApp da Lu Burguers 🍔</p>
+        <div style="display:inline-flex;width:54px;height:54px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);align-items:center;justify-content:center;font-size:26px;font-weight:700;margin-bottom:10px">✓</div>
+        <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Pedido ${escapeHtml(order.code)} enviado!</h2>
+        <p style="margin:6px 0 0;font-size:13.5px;color:var(--muted)">Confirme no WhatsApp ou acompanhe pelo app.</p>
       </div>
-
       <div class="order-items">${itemsHtml}</div>
-
       <div class="totals-box">
         <div class="totals-line grand" style="margin:0;padding:0;border:0">
           <span>Total</span>
-          <span>${escapeHtml(formatBRL(order.total))}${order.hasConsultItems ? ' (+ consulta)' : ''}</span>
+          <span>${escapeHtml(M.formatBRL(order.total))}${order.hasConsultItems ? ' (+ consulta)' : ''}</span>
         </div>
       </div>
-
       <div>
-        <p class="section-caption">Mensagem pronta para WhatsApp</p>
+        <p class="section-caption">Resumo pronto</p>
         <div class="wa-preview">${escapeHtml(previewText)}</div>
       </div>
-
       <div style="display:flex;flex-direction:column;gap:8px">
-        ${waUrl ? `<a class="btn-wa btn-block" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(waLabel)}</a>` : ''}
-        <button type="button" class="btn-secondary btn-block" data-copy-text="${escapeHtml(previewText)}">Copiar resumo do pedido</button>
-        <button type="button" class="btn-primary btn-block" id="confirmGoOrdersBtn">Ver em Pedidos / Painel da Loja</button>
+        ${waUrl ? `<a class="btn-wa btn-block" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer">Confirmar no WhatsApp da loja</a>` : ''}
+        <button type="button" class="btn-secondary btn-block" data-copy-text="${escapeHtml(previewText)}">Copiar resumo</button>
+        <button type="button" class="btn-primary btn-block" id="confirmGoOrdersBtn">Acompanhar em Pedidos</button>
       </div>
     `;
     document.getElementById('confirmModal').classList.remove('hidden');
@@ -1048,19 +1245,36 @@
     document.getElementById('confirmModal').classList.add('hidden');
   }
 
-  /* Orders & Store Panel View */
+  /* Order Timeline & Card */
+  function renderTimeline(status) {
+    if (status === 'cancelado') return '';
+    const steps = ['novo', 'confirmado', 'preparando', 'saiu'];
+    const labels = ['Recebido', 'Confirmado', 'Preparo', 'Entrega / Pronto'];
+    const idx = status === 'concluido' ? 4 : steps.indexOf(status);
+    return `
+      <div class="order-timeline">
+        ${steps
+          .map(
+            (_, i) => `
+          <div class="tl-step ${i <= idx ? 'done' : ''}">
+            <div class="tl-bar"></div>
+            <span class="tl-label">${labels[i]}</span>
+          </div>`
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
   function renderOrderCard(order, isStoreView) {
-    const st = ORDER_STATUSES[order.status] || ORDER_STATUSES.novo;
+    const st = M.ORDER_STATUSES[order.status] || M.ORDER_STATUSES.novo;
     const statusLabel =
       !isStoreView && order.status === 'novo'
         ? 'Aguardando confirmação'
         : st.label;
     const payLabel =
-      order.paymentMethod === 'pix'
-        ? 'Pix'
-        : order.paymentMethod === 'cartao'
-          ? 'Cartão'
-          : 'Dinheiro' + (order.changeFor ? ` (troco: ${order.changeFor})` : '');
+      M.PAYMENT_LABELS[order.paymentMethod] +
+      (order.paymentMethod === 'dinheiro' && order.changeFor ? ` (troco: ${order.changeFor})` : '');
 
     const itemsHtml = (order.items || [])
       .map(
@@ -1070,245 +1284,300 @@
           <div class="order-item-info">
             <div class="order-item-title">${it.qty}x ${escapeHtml(it.name)}</div>
             ${it.extras?.length ? `<div class="order-item-sub">+ ${escapeHtml(it.extras.map((e) => e.name).join(', '))}</div>` : ''}
+            ${it.removedIngredients?.length ? `<div class="order-item-sub">− Sem ${escapeHtml(it.removedIngredients.join(', '))}</div>` : ''}
             ${it.notes ? `<div class="order-item-sub">Obs.: ${escapeHtml(it.notes)}</div>` : ''}
           </div>
-          <span class="order-item-price">${it.unitPrice !== null ? escapeHtml(formatBRL(it.lineTotal)) : 'Sob consulta'}</span>
+          <span class="order-item-price">${it.unitPrice !== null ? escapeHtml(M.formatBRL(it.lineTotal)) : 'Consulta'}</span>
         </div>`
       )
       .join('');
 
-    const storeActions = isStoreView
+    const actions = isStoreView
       ? `
         <div class="order-actions">
-          ${order.status === 'novo' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|confirmado">Confirmar pedido</button>` : ''}
-          ${order.status === 'confirmado' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|preparando">Em preparo</button>` : ''}
-          ${order.status === 'preparando' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|saiu">${order.deliveryMode === 'retirada' ? 'Pronto p/ retirada' : 'Saiu p/ entrega'}</button>` : ''}
+          ${order.status === 'novo' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|confirmado">Confirmar</button>` : ''}
+          ${order.status === 'confirmado' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|preparando">Preparar</button>` : ''}
+          ${order.status === 'preparando' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|saiu">${order.deliveryMode === 'retirada' ? 'Pronto' : 'Saiu p/ entrega'}</button>` : ''}
           ${order.status === 'saiu' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|concluido">Concluir</button>` : ''}
           ${order.status !== 'cancelado' && order.status !== 'concluido' ? `<button type="button" class="btn-danger-soft btn-sm" data-set-status="${escapeHtml(order.id)}|cancelado">Cancelar</button>` : ''}
-          ${
-            order.whatsapp?.storeToCustomerUrl
-              ? `<a class="btn-wa btn-sm" href="${escapeHtml(order.whatsapp.storeToCustomerUrl)}" target="_blank" rel="noopener noreferrer">Enviar confirmação no WhatsApp do cliente</a>`
-              : ''
-          }
-          <button type="button" class="btn-secondary btn-sm" data-copy-text="${escapeHtml(order.whatsapp?.confirmationText || '')}">Copiar mensagem</button>
-          <button type="button" class="btn-secondary btn-sm" data-delete-order="${escapeHtml(order.id)}">${state.pendingDeleteId === order.id ? 'Confirmar exclusão?' : 'Excluir'}</button>
-        </div>
-      `
+          ${order.whatsapp?.storeToCustomerUrl ? `<a class="btn-wa btn-sm" href="${escapeHtml(order.whatsapp.storeToCustomerUrl)}" target="_blank" rel="noopener noreferrer">WhatsApp cliente</a>` : ''}
+          <button type="button" class="btn-secondary btn-sm" data-open-thread="${escapeHtml(order.customer?.phone || '')}|${escapeHtml(order.customer?.name || 'Cliente')}">Chat</button>
+          <button type="button" class="btn-secondary btn-sm" data-copy-text="${escapeHtml(order.whatsapp?.confirmationText || '')}">Copiar msg</button>
+          <button type="button" class="btn-secondary btn-sm" data-delete-order="${escapeHtml(order.id)}">${state.pendingDeleteOrderId === order.id ? 'Confirmar?' : 'Excluir'}</button>
+        </div>`
       : `
         <div class="order-actions">
-          ${
-            order.whatsapp?.customerToStoreUrl
-              ? `<a class="btn-wa btn-sm" href="${escapeHtml(order.whatsapp.customerToStoreUrl)}" target="_blank" rel="noopener noreferrer">Enviar no WhatsApp da loja</a>`
-              : ''
-          }
-          <button type="button" class="btn-secondary btn-sm" data-copy-text="${escapeHtml(order.whatsapp?.confirmationText || '')}">Copiar resumo</button>
-        </div>
-      `;
+          ${order.status === 'novo' ? `<button type="button" class="btn-primary btn-sm" data-edit-order="${escapeHtml(order.id)}">Editar pedido</button>` : ''}
+          ${order.status === 'novo' ? `<button type="button" class="btn-danger-soft btn-sm" data-cancel-order="${escapeHtml(order.id)}">${state.pendingCancelOrderId === order.id ? 'Confirmar cancelamento?' : 'Cancelar'}</button>` : ''}
+          <button type="button" class="btn-secondary btn-sm" data-nav="chat">Falar com a loja</button>
+          ${order.whatsapp?.customerToStoreUrl ? `<a class="btn-wa btn-sm" href="${escapeHtml(order.whatsapp.customerToStoreUrl)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ''}
+          <button type="button" class="btn-secondary btn-sm" data-copy-text="${escapeHtml(order.whatsapp?.storeText || '')}">Copiar resumo</button>
+        </div>`;
 
     return `
       <article class="order-card">
         <div class="order-head">
           <div>
             <div class="order-code">${escapeHtml(order.code)}</div>
-            <div class="order-time">${escapeHtml(formatDateTime(order.createdAt))} · ${order.deliveryMode === 'retirada' ? 'Retirada na loja' : 'Entrega'}</div>
+            <div class="order-time">${escapeHtml(formatDateTime(order.createdAt))} · ${order.deliveryMode === 'retirada' ? 'Retirada' : `Entrega${order.deliveryZoneName ? ` (${escapeHtml(order.deliveryZoneName)})` : ''}`}</div>
           </div>
           <span class="status-badge tone-${escapeHtml(st.tone)}">${escapeHtml(statusLabel)}</span>
         </div>
-
+        ${renderTimeline(order.status)}
         <div class="order-customer">
           <span><strong>Cliente:</strong> ${escapeHtml(order.customer?.name || '')}</span>
-          <span><strong>WhatsApp:</strong> +55 ${escapeHtml(formatBrPhone(order.customer?.phone || ''))}</span>
+          <span><strong>WhatsApp:</strong> +55 ${escapeHtml(M.formatBrPhone(order.customer?.phone || ''))}</span>
           <span><strong>Pagamento:</strong> ${escapeHtml(payLabel)}</span>
           ${order.deliveryMode === 'entrega' ? `<span><strong>Endereço:</strong> ${escapeHtml(order.address)}</span>` : ''}
+          ${order.etaMinutes ? `<span><strong>Previsão:</strong> ${escapeHtml(order.etaMinutes)} min</span>` : ''}
+          ${order.storeNote ? `<span><strong>Recado:</strong> ${escapeHtml(order.storeNote)}</span>` : ''}
         </div>
-
         <div class="order-items">${itemsHtml}</div>
-
         <div class="order-totals-row">
-          <span>Subtotal: ${escapeHtml(formatBRL(order.subtotal))}${order.deliveryMode === 'entrega' ? ` · Entrega: ${escapeHtml(formatBRL(order.deliveryFee))}` : ''}</span>
-          <strong>Total: ${escapeHtml(formatBRL(order.total))}${order.hasConsultItems ? ' (+ consulta)' : ''}</strong>
+          <span>Subtotal ${escapeHtml(M.formatBRL(order.subtotal))}${order.deliveryMode === 'entrega' ? ` · Frete ${escapeHtml(M.formatBRL(order.deliveryFee))}` : ''}</span>
+          <strong>Total ${escapeHtml(M.formatBRL(order.total))}${order.hasConsultItems ? ' (+ consulta)' : ''}</strong>
         </div>
-
-        ${storeActions}
+        ${actions}
       </article>
     `;
   }
 
-  function renderOrdersView() {
-    document.querySelectorAll('[data-orders-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.ordersTab === state.ordersTab);
-    });
-
-    const body = document.getElementById('ordersTabBody');
-
-    if (state.ordersTab === 'customer') {
-      const myPhone = state.user ? digitsOnly(state.user.phone) : '';
-      const myOrders = myPhone
-        ? state.orders.filter((o) => digitsOnly(o.customer?.phone) === myPhone)
-        : [];
-
-      if (!state.user) {
-        body.innerHTML = `
-          <div class="empty-state">
-            <h3>Entre com seu WhatsApp</h3>
-            <p>Informe seu celular para acompanhar todos os seus pedidos em tempo real.</p>
-            <button type="button" class="btn-primary btn-sm" id="ordersGoLoginBtn">Entrar agora</button>
-          </div>
-        `;
-        return;
-      }
-      if (myOrders.length === 0) {
-        body.innerHTML = `
-          <div class="empty-state">
-            <h3>Você ainda não tem pedidos</h3>
-            <p>Escolha seus lanches favoritos no cardápio e faça seu primeiro pedido.</p>
-            <button type="button" class="btn-primary btn-sm" id="ordersGoMenuBtn">Ir para o cardápio</button>
-          </div>
-        `;
-        return;
-      }
-      body.innerHTML = `<div class="orders-list">${myOrders.map((o) => renderOrderCard(o, false)).join('')}</div>`;
-      return;
-    }
-
-    // Painel da Loja
-    const counts = {
-      novo: state.orders.filter((o) => o.status === 'novo').length,
-      prep: state.orders.filter((o) => o.status === 'confirmado' || o.status === 'preparando').length,
-      done: state.orders.filter((o) => o.status === 'concluido').length,
-      revenue: state.orders
-        .filter((o) => o.status !== 'cancelado')
-        .reduce((sum, o) => sum + (Number(o.total) || 0), 0),
+  /* Customer Order Edit Modal */
+  function openEditOrderModal(orderId) {
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order) return;
+    state.editingOrder = {
+      id: order.id,
+      code: order.code,
+      deliveryMode: order.deliveryMode,
+      deliveryZoneId: order.deliveryZoneId || activeZones()[0]?.id || '',
+      address: order.address || '',
+      paymentMethod: order.paymentMethod || 'pix',
+      changeFor: order.changeFor || '',
+      items: (order.items || []).map((it) => ({
+        id: it.id,
+        name: it.name,
+        qty: it.qty,
+        extraIds: (it.extras || []).map((e) => e.id),
+        removedIngredients: it.removedIngredients || [],
+        notes: it.notes || '',
+        image: it.image,
+        unitPrice: it.unitPrice,
+      })),
     };
+    renderEditOrderModal();
+    document.getElementById('editOrderModal').classList.remove('hidden');
+  }
 
-    const unit = getActiveUnit();
-    const filtered =
-      state.storeFilter === 'all'
-        ? state.orders
-        : state.orders.filter((o) => o.status === state.storeFilter);
+  function closeEditOrderModal() {
+    document.getElementById('editOrderModal').classList.add('hidden');
+    state.editingOrder = null;
+  }
 
-    const staticNotice =
-      state.backendMode === 'static'
-        ? `<div class="promo-bar" style="margin-bottom:14px;background:var(--gold-bg);color:var(--gold-text);border:1px solid var(--gold-border)">
-            <span>Modo online (GitHub Pages): os pedidos chegam direto no WhatsApp da loja${state.config.whatsapp ? ` (+55 ${escapeHtml(formatBrPhone(state.config.whatsapp))})` : ''}. Este painel mostra os pedidos feitos neste dispositivo.</span>
-          </div>`
-        : '';
+  function renderEditOrderModal() {
+    const eo = state.editingOrder;
+    if (!eo) return;
+    document.getElementById('editOrderTitle').textContent = `Editar ${eo.code}`;
+    const zones = activeZones();
+    const selZone =
+      eo.deliveryMode === 'entrega'
+        ? zones.find((z) => z.id === eo.deliveryZoneId) || zones[0]
+        : null;
+    const estSubtotal = eo.items.reduce(
+      (sum, it) => sum + (it.unitPrice !== null ? Number(it.unitPrice) * it.qty : 0),
+      0
+    );
+    const estFee = eo.deliveryMode === 'entrega' ? (selZone ? Number(selZone.fee) || 0 : Number(state.store.deliveryFee) || 0) : 0;
 
-    body.innerHTML = `
-      ${staticNotice}
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">Novos</div>
-          <div class="kpi-value accent">${counts.novo}</div>
+    document.getElementById('editOrderBody').innerHTML = `
+      <form id="editOrderForm" style="display:flex;flex-direction:column;gap:14px">
+        <div class="order-items">
+          ${eo.items
+            .map(
+              (it, idx) => `
+            <div class="order-item-row">
+              ${renderThumb(it.image, it.name, 'thumb-xs')}
+              <div class="order-item-info">
+                <div class="order-item-title">${escapeHtml(it.name)}</div>
+                ${it.removedIngredients?.length ? `<div class="order-item-sub">− Sem ${escapeHtml(it.removedIngredients.join(', '))}</div>` : ''}
+                <div class="mini-stepper" style="margin-top:6px">
+                  <button type="button" data-eo-dec="${idx}">−</button>
+                  <span>${it.qty}</span>
+                  <button type="button" data-eo-inc="${idx}">+</button>
+                </div>
+              </div>
+              <button type="button" class="btn-danger-soft btn-sm" data-eo-rm="${idx}" ${eo.items.length <= 1 ? 'disabled' : ''}>Remover</button>
+            </div>`
+            )
+            .join('')}
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Em andamento</div>
-          <div class="kpi-value">${counts.prep}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Concluídos</div>
-          <div class="kpi-value">${counts.done}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total recebido</div>
-          <div class="kpi-value accent">${escapeHtml(formatBRL(counts.revenue))}</div>
-        </div>
-      </div>
 
-      <div class="settings-card">
-        <button type="button" class="settings-toggle" id="settingsToggleBtn">
-          <span>Configurar loja / WhatsApp ${state.config.whatsapp ? `(+55 ${escapeHtml(formatBrPhone(state.config.whatsapp))})` : '(não definido)'}</span>
-          <span>${state.settingsOpen ? '⌃' : '⌄'}</span>
-        </button>
+        <div class="ios-segmented full" style="margin:0">
+          <button type="button" class="ios-seg-btn ${eo.deliveryMode === 'entrega' ? 'active' : ''}" data-eo-mode="entrega">Entrega</button>
+          <button type="button" class="ios-seg-btn ${eo.deliveryMode === 'retirada' ? 'active' : ''}" data-eo-mode="retirada">Retirada</button>
+        </div>
+
         ${
-          state.settingsOpen
+          eo.deliveryMode === 'entrega' && zones.length
             ? `
-          <form class="settings-body" id="storeSettingsForm">
-            <div class="field">
-              <label for="stWhatsapp">WhatsApp da hamburgueria (com DDD)</label>
-              <input type="tel" id="stWhatsapp" placeholder="(12) 99999-9999" value="${escapeHtml(formatBrPhone(state.config.whatsapp))}">
-            </div>
-            <div class="field">
-              <label for="stFee">Taxa de entrega (R$)</label>
-              <input type="number" step="0.50" min="0" id="stFee" value="${escapeHtml(state.config.deliveryFee)}">
-            </div>
-            <div class="field">
-              <label for="stDeliveryTime">Tempo de entrega</label>
-              <input type="text" id="stDeliveryTime" value="${escapeHtml(state.config.deliveryTime)}">
-            </div>
-            <div class="field">
-              <label for="stPickupTime">Tempo de retirada</label>
-              <input type="text" id="stPickupTime" value="${escapeHtml(state.config.pickupTime)}">
-            </div>
-            <div class="field">
-              <label for="stStatus">Status da loja</label>
-              <select id="stStatus">
-                <option value="open" ${state.config.statusMode === 'open' ? 'selected' : ''}>Aberto agora</option>
-                <option value="closed" ${state.config.statusMode === 'closed' ? 'selected' : ''}>Fechado agora</option>
-                <option value="auto" ${state.config.statusMode === 'auto' ? 'selected' : ''}>Automático (por horário)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="stUnitName">Nome da unidade</label>
-              <input type="text" id="stUnitName" value="${escapeHtml(unit.name)}">
-            </div>
-            <div class="field full">
-              <label for="stUnitAddr">Endereço da loja</label>
-              <input type="text" id="stUnitAddr" value="${escapeHtml(unit.address)}">
-            </div>
-            <div class="field full">
-              <label for="stPromo">Mensagem de destaque (opcional)</label>
-              <input type="text" id="stPromo" placeholder="Opcional — deixe vazio para ocultar a faixa" value="${escapeHtml(state.config.promoText)}">
-            </div>
-            <div class="full" style="display:flex;justify-content:flex-end;gap:8px">
-              <button type="submit" class="btn-primary btn-sm">Salvar configurações</button>
-            </div>
-          </form>`
+          <div class="field">
+            <label for="eoZone">Região de entrega</label>
+            <select id="eoZone">
+              ${zones.map((z) => `<option value="${escapeHtml(z.id)}" ${selZone?.id === z.id ? 'selected' : ''}>${escapeHtml(z.name)} (${escapeHtml(M.formatBRL(z.fee))})</option>`).join('')}
+            </select>
+          </div>`
             : ''
         }
-      </div>
 
-      <div class="filter-row">
-        ${[
-          ['all', 'Todos'],
-          ['novo', 'Novos'],
-          ['confirmado', 'Confirmados'],
-          ['preparando', 'Em preparo'],
-          ['saiu', 'Saiu / Pronto'],
-          ['concluido', 'Concluídos'],
-          ['cancelado', 'Cancelados'],
-        ]
-          .map(
-            ([key, label]) =>
-              `<button type="button" class="cat-pill ${state.storeFilter === key ? 'active' : ''}" data-store-filter="${key}">${label}</button>`
-          )
-          .join('')}
-      </div>
+        ${
+          eo.deliveryMode === 'entrega'
+            ? `
+          <div class="field">
+            <label for="eoAddr">Endereço</label>
+            <textarea id="eoAddr" required>${escapeHtml(eo.address)}</textarea>
+          </div>`
+            : ''
+        }
 
-      ${
-        filtered.length === 0
-          ? `<div class="empty-state"><h3>Nenhum pedido nesta fila</h3><p>Quando um cliente finalizar um pedido, ele aparecerá aqui com as fotos dos itens e botão de confirmação no WhatsApp.</p></div>`
-          : `<div class="orders-list">${filtered.map((o) => renderOrderCard(o, true)).join('')}</div>`
-      }
+        <div class="ios-segmented cols-3" style="margin:0">
+          <button type="button" class="ios-seg-btn ${eo.paymentMethod === 'pix' ? 'active' : ''}" data-eo-pay="pix">Pix</button>
+          <button type="button" class="ios-seg-btn ${eo.paymentMethod === 'cartao' ? 'active' : ''}" data-eo-pay="cartao">Cartão</button>
+          <button type="button" class="ios-seg-btn ${eo.paymentMethod === 'dinheiro' ? 'active' : ''}" data-eo-pay="dinheiro">Dinheiro</button>
+        </div>
+
+        ${
+          eo.paymentMethod === 'dinheiro'
+            ? `<div class="field"><label for="eoChange">Troco para</label><input type="text" id="eoChange" value="${escapeHtml(eo.changeFor)}" placeholder="Ex.: R$ 100,00"></div>`
+            : ''
+        }
+
+        <div class="totals-box">
+          <div class="totals-line"><span>Subtotal estimado</span><span>${escapeHtml(M.formatBRL(estSubtotal))}</span></div>
+          <div class="totals-line"><span>Frete</span><span>${escapeHtml(M.formatBRL(estFee))}</span></div>
+          <div class="totals-line grand"><span>Novo total</span><span>${escapeHtml(M.formatBRL(estSubtotal + estFee))}</span></div>
+        </div>
+
+        <button type="submit" class="btn-primary btn-block">Salvar alterações do pedido</button>
+      </form>
     `;
   }
 
-  /* Profile View */
-  function renderProfileView() {
-    const el = document.getElementById('profileBody');
+  /* Customer Views: Orders, Chat, Profile */
+  function renderOrdersView() {
+    const body = document.getElementById('ordersBody');
+    const hdr = document.getElementById('ordersHeaderAction');
+    if (hdr) {
+      hdr.innerHTML = isManager()
+        ? `<button type="button" class="btn-secondary btn-sm" data-nav="storePanel">Ir para Painel da Loja</button>`
+        : '';
+    }
     if (!state.user) {
-      el.innerHTML = `
-        <div class="profile-card">
-          <h2 style="margin:0;font-size:19px">Você ainda não entrou</h2>
-          <p style="margin:0;color:var(--muted);font-size:13.5px">Entre com seu número de WhatsApp para salvar nome, endereço e ver seus pedidos.</p>
-          <div><button type="button" class="btn-primary" id="profileGoAuthBtn">Entrar com WhatsApp</button></div>
+      body.innerHTML = `
+        <div class="empty-state">
+          <h3>Entre com seu WhatsApp</h3>
+          <p>Para acompanhar, editar pedidos pendentes ou conversar com a loja.</p>
+          <button type="button" class="btn-primary btn-sm" data-nav="auth">Entrar</button>
+        </div>
+      `;
+      return;
+    }
+    const myPhone = M.normalizeBrPhone(state.user.phone);
+    const mine = isManager()
+      ? state.orders
+      : state.orders.filter((o) => M.normalizeBrPhone(o.customer?.phone) === myPhone);
+    if (!mine.length) {
+      body.innerHTML = `
+        <div class="empty-state">
+          <h3>Nenhum pedido ainda</h3>
+          <p>Escolha seus lanches favoritos no cardápio e faça seu pedido.</p>
+          <button type="button" class="btn-primary btn-sm" data-nav="menu">Ver cardápio</button>
+        </div>
+      `;
+      return;
+    }
+    body.innerHTML = `<div class="orders-list">${mine.map((o) => renderOrderCard(o, false)).join('')}</div>`;
+  }
+
+  function renderChatView() {
+    const body = document.getElementById('chatBody');
+    if (!state.user) {
+      body.innerHTML = `
+        <div class="empty-state">
+          <h3>Fale direto com ${escapeHtml(state.store.name)}</h3>
+          <p>Entre com seu WhatsApp para enviar mensagens e receber respostas aqui no app.</p>
+          <button type="button" class="btn-primary btn-sm" data-nav="auth">Entrar</button>
+        </div>
+      `;
+      return;
+    }
+    if (isManager()) {
+      body.innerHTML = `
+        <div class="empty-state">
+          <h3>Você está logado como responsável</h3>
+          <p>Responda todos os clientes pela aba Mensagens do Painel da Loja.</p>
+          <button type="button" class="btn-primary btn-sm" id="goStoreMessagesBtn">Abrir Mensagens da Loja</button>
         </div>
       `;
       return;
     }
 
+    const msgsHtml = state.chatMessages.length
+      ? state.chatMessages
+          .map(
+            (m) => `<div class="chat-bubble ${m.senderRole === 'customer' ? 'outgoing' : 'incoming'}">${escapeHtml(m.body)}<span class="chat-bubble-meta">${escapeHtml(m.senderRole === 'customer' ? 'Você' : state.store.name)} · ${escapeHtml(formatTimeOnly(m.createdAt))}</span></div>`
+          )
+          .join('')
+      : `<div style="margin:auto;text-align:center;color:var(--muted);font-size:13.5px">Envie uma mensagem para tirar dúvidas ou pedir alguma alteração.</div>`;
+
+    body.innerHTML = `
+      <div class="chat-shell single">
+        <div class="chat-window">
+          <div class="chat-window-head">
+            <strong>${escapeHtml(state.store.name)}</strong>
+            <span class="status-badge tone-ok">Online</span>
+          </div>
+          <div class="chat-messages" id="customerChatScroll">${msgsHtml}</div>
+          <form class="chat-compose" id="customerChatForm">
+            <input type="text" id="customerChatInput" maxlength="600" placeholder="Escreva uma mensagem..." autocomplete="off">
+            <button type="submit" class="btn-primary btn-sm">Enviar</button>
+          </form>
+        </div>
+      </div>
+    `;
+    const sc = document.getElementById('customerChatScroll');
+    if (sc) sc.scrollTop = sc.scrollHeight;
+  }
+
+  function renderProfileView() {
+    const el = document.getElementById('profileBody');
+    if (!state.user) {
+      el.innerHTML = `
+        <div class="profile-card">
+          <h2 style="margin:0;font-size:20px">Você não entrou ainda</h2>
+          <p style="margin:0;color:var(--muted);font-size:13.5px">Entre como cliente para salvar seus dados ou acesse o painel da loja e gestão.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn-primary" id="profileGoCustomerAuth">Entrar como Cliente</button>
+            <button type="button" class="btn-secondary" id="profileGoStaffAuth">Acesso Loja / Gestão</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const zones = activeZones();
+    const roleLabel =
+      state.user.role === 'platform_admin'
+        ? 'Gestão da Plataforma'
+        : state.user.role === 'store_owner'
+          ? 'Responsável da Loja'
+          : 'Cliente';
+
     el.innerHTML = `
       <form class="profile-card" id="profileForm">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <span class="status-badge tone-brand">${escapeHtml(roleLabel)}</span>
+          ${state.user.email ? `<span style="font-size:12.5px;color:var(--muted)">${escapeHtml(state.user.email)}</span>` : ''}
+        </div>
         <div class="field">
           <label for="pfName">Nome</label>
           <input type="text" id="pfName" required value="${escapeHtml(state.user.name || '')}">
@@ -1317,38 +1586,718 @@
           <label for="pfPhone">WhatsApp</label>
           <div class="phone-input-wrap">
             <span class="phone-prefix">+55</span>
-            <input type="tel" id="pfPhone" required value="${escapeHtml(formatBrPhone(state.user.phone || ''))}">
+            <input type="tel" id="pfPhone" value="${escapeHtml(M.formatBrPhone(state.user.phone || ''))}" placeholder="(12) 90000-0000">
           </div>
         </div>
-        <div class="field">
-          <label for="pfAddress">Endereço padrão de entrega</label>
-          <textarea id="pfAddress" placeholder="Rua, número, bairro e complemento">${escapeHtml(state.user.address || '')}</textarea>
-        </div>
+        ${
+          state.user.role === 'customer'
+            ? `
+          ${
+            zones.length
+              ? `
+            <div class="field">
+              <label for="pfZone">Região padrão de entrega</label>
+              <select id="pfZone">
+                <option value="">Selecionar depois</option>
+                ${zones.map((z) => `<option value="${escapeHtml(z.id)}" ${state.user.defaultZoneId === z.id ? 'selected' : ''}>${escapeHtml(z.name)} (${escapeHtml(M.formatBRL(z.fee))})</option>`).join('')}
+              </select>
+            </div>`
+              : ''
+          }
+          <div class="field">
+            <label for="pfAddress">Endereço padrão</label>
+            <textarea id="pfAddress" placeholder="Rua, número, bairro e complemento">${escapeHtml(state.user.defaultAddress || '')}</textarea>
+          </div>`
+            : ''
+        }
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button type="submit" class="btn-primary">Salvar dados</button>
-          <button type="button" class="btn-secondary" id="logoutBtn">Sair da conta</button>
+          ${isManager() ? `<button type="button" class="btn-secondary" data-nav="storePanel">Painel da Loja</button>` : ''}
+          ${isAdmin() ? `<button type="button" class="btn-secondary" data-nav="platformPanel">Plataforma</button>` : ''}
+          <button type="button" class="btn-danger-soft" id="logoutBtn">Sair</button>
         </div>
       </form>
     `;
   }
 
-  /* Auth View ("Entrar" — Screenshot 3) */
+  /* Store Panel (store_owner / platform_admin) */
+  function renderStorePanel() {
+    document.getElementById('storePanelTitle').textContent = state.store.name;
+    const badge = document.getElementById('storePanelContextBadge');
+    if (badge) {
+      badge.innerHTML = '';
+    }
+    document.querySelectorAll('[data-store-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.storeTab === state.storeTab);
+    });
+    renderStorePanelBody();
+  }
+
+  function renderStorePanelBody() {
+    const body = document.getElementById('storePanelBody');
+    if (!body) return;
+
+    if (state.storeTab === 'orders') {
+      const novo = state.orders.filter((o) => o.status === 'novo').length;
+      const prep = state.orders.filter((o) => ['confirmado', 'preparando', 'saiu'].includes(o.status)).length;
+      const done = state.orders.filter((o) => o.status === 'concluido').length;
+      const rev = state.orders.filter((o) => o.status !== 'cancelado').reduce((s, o) => s + (Number(o.total) || 0), 0);
+      const filtered =
+        state.storeOrderFilter === 'all'
+          ? state.orders
+          : state.orders.filter((o) => o.status === state.storeOrderFilter);
+
+      body.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Novos</div><div class="kpi-value accent">${novo}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Em andamento</div><div class="kpi-value">${prep}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Concluídos</div><div class="kpi-value">${done}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Faturamento</div><div class="kpi-value accent">${escapeHtml(M.formatBRL(rev))}</div></div>
+        </div>
+        <div class="filter-row">
+          ${[
+            ['all', 'Todos'],
+            ['novo', 'Novos'],
+            ['confirmado', 'Confirmados'],
+            ['preparando', 'Preparo'],
+            ['saiu', 'Saiu / Pronto'],
+            ['concluido', 'Concluídos'],
+            ['cancelado', 'Cancelados'],
+          ]
+            .map(([k, l]) => `<button type="button" class="cat-pill ${state.storeOrderFilter === k ? 'active' : ''}" data-store-order-filter="${k}">${l}</button>`)
+            .join('')}
+        </div>
+        ${
+          filtered.length
+            ? `<div class="orders-list">${filtered.map((o) => renderOrderCard(o, true)).join('')}</div>`
+            : `<div class="empty-state"><h3>Nenhum pedido nesta fila</h3><p>Novos pedidos aparecerão aqui automaticamente.</p></div>`
+        }
+      `;
+      return;
+    }
+
+    if (state.storeTab === 'catalog') {
+      const q = state.catalogSearch.trim().toLowerCase();
+      const filtered = state.products.filter((p) => {
+        if (state.catalogCategory !== 'all' && p.category !== state.catalogCategory) return false;
+        if (q && !p.name.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const avgPrep = state.store.avgPrepMinutes || 20;
+
+      body.innerHTML = `
+        <div class="panel-card">
+          <div class="panel-card-head">
+            <div>
+              <h2>Produtos (${state.products.length})</h2>
+              <div style="font-size:12.5px;color:var(--muted)">Tempo médio calculado automaticamente: <strong>${avgPrep} min</strong></div>
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btnNewProduct">+ Novo item</button>
+          </div>
+          <div class="form-grid">
+            <div class="field"><input type="search" id="catalogSearchInput" placeholder="Buscar produto..." value="${escapeHtml(state.catalogSearch)}"></div>
+            <div class="field">
+              <select id="catalogCategoryFilter">
+                <option value="all">Todas as categorias</option>
+                ${state.categories.filter((c) => c.id !== 'destaques').map((c) => `<option value="${escapeHtml(c.id)}" ${state.catalogCategory === c.id ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="list-stack">
+            ${filtered
+              .map(
+                (p) => `
+              <div class="manage-row">
+                ${renderThumb(p.image, p.name, 'thumb-sm')}
+                <div class="manage-row-info">
+                  <div class="manage-row-title">${escapeHtml(p.name)}</div>
+                  <div class="manage-row-sub">${escapeHtml(p.price !== null ? M.formatBRL(p.price) : 'Sob consulta')} · ~${escapeHtml(p.prepTimeMinutes || 15)} min · ${escapeHtml((p.ingredients || []).length)} ingredientes</div>
+                </div>
+                <div class="manage-row-actions">
+                  <label class="ios-switch" title="${p.available !== false ? 'Disponível' : 'Esgotado'}">
+                    <input type="checkbox" data-toggle-product="${escapeHtml(p.id)}" ${p.available !== false ? 'checked' : ''}>
+                    <span class="ios-switch-track"></span>
+                  </label>
+                  <button type="button" class="btn-secondary btn-sm" data-edit-product="${escapeHtml(p.id)}">Editar</button>
+                  <button type="button" class="btn-danger-soft btn-sm" data-delete-product="${escapeHtml(p.id)}">${state.pendingDeleteProdId === p.id ? 'Confirmar?' : 'Excluir'}</button>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <button type="button" class="ios-row ios-row-btn" id="toggleCatsManage" style="padding:0">
+            <span class="ios-row-text"><strong>Categorias</strong> (${state.categories.length})</span>
+            <span class="ios-row-trailing">${state.catsManageOpen ? 'Ocultar' : 'Gerenciar'}</span>
+          </button>
+          ${
+            state.catsManageOpen
+              ? `
+            <div class="chip-list">
+              ${state.categories
+                .map(
+                  (c) => `<span class="ing-chip-remove">${escapeHtml(c.label)}${c.id !== 'destaques' ? ` <button type="button" data-delete-cat="${escapeHtml(c.id)}" aria-label="Excluir categoria">×</button>` : ''}</span>`
+                )
+                .join('')}
+            </div>
+            <form id="newCategoryForm" style="display:flex;gap:8px">
+              <input type="text" id="newCatInput" placeholder="Nova categoria (ex.: Bebidas Artesanais)" required style="flex:1;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px">
+              <button type="submit" class="btn-primary btn-sm">Adicionar</button>
+            </form>`
+              : ''
+          }
+        </div>
+
+        <div class="panel-card">
+          <button type="button" class="ios-row ios-row-btn" id="toggleAddonsManage" style="padding:0">
+            <span class="ios-row-text"><strong>Adicionais</strong> (${state.addons.length})</span>
+            <span class="ios-row-trailing">${state.addonsManageOpen ? 'Ocultar' : 'Gerenciar'}</span>
+          </button>
+          ${
+            state.addonsManageOpen
+              ? `
+            <div class="list-stack">
+              ${state.addons
+                .map(
+                  (a) => `<div class="manage-row"><div class="manage-row-info"><div class="manage-row-title">${escapeHtml(a.name)}</div><div class="manage-row-sub">${escapeHtml(Number(a.price) > 0 ? M.formatBRL(a.price) : 'Grátis')}</div></div><button type="button" class="btn-danger-soft btn-sm" data-delete-addon="${escapeHtml(a.id)}">Excluir</button></div>`
+                )
+                .join('')}
+            </div>
+            <form id="newAddonForm" style="display:flex;gap:8px;flex-wrap:wrap">
+              <input type="text" id="newAddonName" placeholder="Nome (ex.: Cheddar)" required style="flex:2;min-width:160px;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px">
+              <input type="number" id="newAddonPrice" step="0.50" min="0" placeholder="R$" style="flex:1;min-width:90px;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px">
+              <button type="submit" class="btn-primary btn-sm">Adicionar</button>
+            </form>`
+              : ''
+          }
+        </div>
+      `;
+      return;
+    }
+
+    if (state.storeTab === 'zones') {
+      body.innerHTML = `
+        <div class="panel-card">
+          <div class="panel-card-head">
+            <div>
+              <h2>Frete por Região</h2>
+              <div style="font-size:12.5px;color:var(--muted)">Defina valores e tempos extras diferentes para cada bairro ou região.</div>
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btnNewZone">+ Nova região</button>
+          </div>
+          <div class="list-stack">
+            ${
+              state.zones.length
+                ? state.zones
+                    .map(
+                      (z) => `
+                  <div class="manage-row">
+                    <div class="manage-row-info">
+                      <div class="manage-row-title">${escapeHtml(z.name)} · <span class="product-price">${escapeHtml(M.formatBRL(z.fee))}</span></div>
+                      <div class="manage-row-sub">${escapeHtml(z.neighborhoods || 'Sem bairros descritos')} · +${escapeHtml(z.extraMinutes || 0)} min entrega</div>
+                    </div>
+                    <div class="manage-row-actions">
+                      <label class="ios-switch" title="${z.active !== false ? 'Ativa' : 'Pausada'}">
+                        <input type="checkbox" data-toggle-zone="${escapeHtml(z.id)}" ${z.active !== false ? 'checked' : ''}>
+                        <span class="ios-switch-track"></span>
+                      </label>
+                      <button type="button" class="btn-secondary btn-sm" data-edit-zone="${escapeHtml(z.id)}">Editar</button>
+                      <button type="button" class="btn-danger-soft btn-sm" data-delete-zone="${escapeHtml(z.id)}">${state.pendingDeleteZoneId === z.id ? 'Confirmar?' : 'Excluir'}</button>
+                    </div>
+                  </div>`
+                    )
+                    .join('')
+                : '<div class="empty-state"><h3>Nenhuma região cadastrada</h3><p>Adicione sua primeira região para cobrar frete personalizado.</p></div>'
+            }
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.storeTab === 'messages') {
+      const threadsHtml = state.chatThreads.length
+        ? state.chatThreads
+            .map(
+              (t) => `
+            <button type="button" class="chat-thread-btn ${state.activeChatPhone === t.customerPhone ? 'active' : ''}" data-select-thread="${escapeHtml(t.customerPhone)}|${escapeHtml(t.customerName)}">
+              <div class="account-avatar">${escapeHtml((t.customerName || 'C').charAt(0).toUpperCase())}</div>
+              <div class="chat-thread-meta">
+                <div class="chat-thread-name">
+                  <span>${escapeHtml(t.customerName)}</span>
+                  ${t.unreadCount > 0 ? `<span class="seg-dot">${t.unreadCount}</span>` : ''}
+                </div>
+                <div class="chat-thread-last">${escapeHtml(t.lastBody)}</div>
+              </div>
+            </button>`
+            )
+            .join('')
+        : '<div style="padding:20px;text-align:center;color:var(--muted);font-size:13px">Nenhuma conversa ainda.</div>';
+
+      const msgsHtml = state.activeChatPhone
+        ? state.chatMessages.length
+          ? state.chatMessages
+              .map(
+                (m) => `<div class="chat-bubble ${m.senderRole === 'customer' ? 'incoming' : 'outgoing'}">${escapeHtml(m.body)}<span class="chat-bubble-meta">${escapeHtml(m.senderName)} · ${escapeHtml(formatTimeOnly(m.createdAt))}</span></div>`
+              )
+              .join('')
+          : '<div style="margin:auto;color:var(--muted);font-size:13px">Sem mensagens nesta conversa.</div>'
+        : '<div style="margin:auto;color:var(--muted);font-size:13.5px">Selecione um cliente ao lado para responder.</div>';
+
+      body.innerHTML = `
+        <div class="chat-shell">
+          <div class="chat-threads">${threadsHtml}</div>
+          <div class="chat-window">
+            <div class="chat-window-head">
+              <strong>${state.activeChatPhone ? escapeHtml(state.activeChatName || 'Cliente') : 'Mensagens'}</strong>
+              ${state.activeChatPhone ? `<span style="font-size:12px;color:var(--muted)">+55 ${escapeHtml(M.formatBrPhone(state.activeChatPhone))}</span>` : ''}
+            </div>
+            <div class="chat-messages" id="storeChatScroll">${msgsHtml}</div>
+            ${
+              state.activeChatPhone
+                ? `
+              <form class="chat-compose" id="storeChatForm">
+                <input type="text" id="storeChatInput" maxlength="600" placeholder="Responder ao cliente..." autocomplete="off">
+                <button type="submit" class="btn-primary btn-sm">Enviar</button>
+              </form>`
+                : ''
+            }
+          </div>
+        </div>
+      `;
+      const sc = document.getElementById('storeChatScroll');
+      if (sc) sc.scrollTop = sc.scrollHeight;
+      return;
+    }
+
+    if (state.storeTab === 'settings') {
+      const s = state.store;
+      const hoursHtml = (s.hours || [])
+        .map(
+          (h, idx) => `
+        <div class="manage-row" style="padding:9px 12px">
+          <strong style="min-width:78px;font-size:13px">${escapeHtml(h.day)}</strong>
+          <label class="ios-switch"><input type="checkbox" data-hour-open="${idx}" ${!h.closed ? 'checked' : ''}><span class="ios-switch-track"></span></label>
+          <input type="time" data-hour-start="${idx}" value="${escapeHtml(h.open || '18:00')}" style="padding:5px 8px;border:1px solid var(--border-strong);border-radius:8px" ${h.closed ? 'disabled' : ''}>
+          <span style="color:var(--muted)">às</span>
+          <input type="time" data-hour-end="${idx}" value="${escapeHtml(h.close || '23:30')}" style="padding:5px 8px;border:1px solid var(--border-strong);border-radius:8px" ${h.closed ? 'disabled' : ''}>
+        </div>`
+        )
+        .join('');
+
+      body.innerHTML = `
+        <form class="panel-card" id="storeSettingsForm">
+          <div class="panel-card-head">
+            <h2>Informações e Tempo de Preparo</h2>
+            <button type="submit" class="btn-primary btn-sm">Salvar loja</button>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label for="stName">Nome da loja</label><input type="text" id="stName" value="${escapeHtml(s.name)}" required></div>
+            <div class="field"><label for="stSince">Selo / Desde</label><input type="text" id="stSince" value="${escapeHtml(s.since || '')}"></div>
+            <div class="field full"><label for="stSubtitle">Subtítulo</label><input type="text" id="stSubtitle" value="${escapeHtml(s.subtitle || '')}"></div>
+            <div class="field"><label for="stWhatsapp">WhatsApp</label><input type="tel" id="stWhatsapp" value="${escapeHtml(M.formatBrPhone(s.whatsapp || ''))}"></div>
+            <div class="field"><label for="stLandline">Telefone fixo</label><input type="text" id="stLandline" value="${escapeHtml(s.phoneLandline || '')}"></div>
+            <div class="field"><label for="stInstagram">Instagram</label><input type="text" id="stInstagram" value="${escapeHtml(s.instagram || '')}"></div>
+            <div class="field"><label for="stCity">Cidade</label><input type="text" id="stCity" value="${escapeHtml(s.city || '')}"></div>
+            <div class="field full"><label for="stAddress">Endereço exibido</label><input type="text" id="stAddress" value="${escapeHtml(s.address || '')}"></div>
+            <div class="field">
+              <label for="stStatus">Status da loja</label>
+              <select id="stStatus">
+                <option value="open" ${s.statusMode === 'open' ? 'selected' : ''}>Aberto agora</option>
+                <option value="closed" ${s.statusMode === 'closed' ? 'selected' : ''}>Fechado agora</option>
+                <option value="auto" ${s.statusMode === 'auto' ? 'selected' : ''}>Automático por horário</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="stPrepMode">Cálculo de preparo</label>
+              <select id="stPrepMode">
+                <option value="auto" ${s.prepTimeMode !== 'manual' ? 'selected' : ''}>Média dos itens (~${escapeHtml(s.avgPrepMinutes || 20)} min)</option>
+                <option value="manual" ${s.prepTimeMode === 'manual' ? 'selected' : ''}>Definir manualmente</option>
+              </select>
+            </div>
+            <div class="field"><label for="stManualPrep">Média manual (min)</label><input type="number" id="stManualPrep" min="1" max="180" value="${escapeHtml(s.manualPrepMinutes || 20)}"></div>
+            <div class="field"><label for="stPromo">Faixa de destaque (opcional)</label><input type="text" id="stPromo" placeholder="Deixe vazio para ocultar" value="${escapeHtml(s.promoText || '')}"></div>
+            <div class="field full">
+              <label>Logo e Banner</label>
+              <div class="form-grid">
+                <div class="photo-preview-box">
+                  <img class="logo-preview-dark" src="${escapeHtml(safeSrc(s.logoUrl, 'img/logo_hd.png'))}" alt="Logo atual">
+                  <label class="upload-label">Trocar logo<input type="file" accept="image/png,image/jpeg,image/webp" id="uploadLogoInput"></label>
+                </div>
+                <div class="photo-preview-box">
+                  <img src="${escapeHtml(safeSrc(s.bannerUrl, 'img/salao.jpg'))}" alt="Banner atual">
+                  <label class="upload-label">Trocar banner<input type="file" accept="image/png,image/jpeg,image/webp" id="uploadBannerInput"></label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:6px">
+            <p class="section-caption">Horários de funcionamento</p>
+            <div class="list-stack">${hoursHtml}</div>
+          </div>
+        </form>
+
+        <div class="panel-card">
+          <div class="panel-card-head">
+            <h3>Galeria do Espaço (${state.photos.length})</h3>
+            <label class="upload-label">+ Adicionar foto<input type="file" accept="image/png,image/jpeg,image/webp" id="uploadGalleryInput"></label>
+          </div>
+          <div class="photo-admin-grid">
+            ${state.photos
+              .map(
+                (ph) => `
+              <div class="photo-admin-card">
+                <img src="${escapeHtml(safeSrc(ph.url))}" alt="${escapeHtml(ph.caption)}">
+                <div class="photo-admin-foot">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(ph.caption)}</span>
+                  <button type="button" class="btn-danger-soft btn-sm" style="min-height:26px;padding:0 8px" data-delete-photo="${escapeHtml(ph.id)}">×</button>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  /* Platform Admin Panel */
+  function renderPlatformPanel() {
+    document.querySelectorAll('[data-platform-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.platformTab === state.platformTab);
+    });
+    renderPlatformPanelBody();
+  }
+
+  function renderPlatformPanelBody() {
+    const body = document.getElementById('platformPanelBody');
+    const ov = state.platformOverview;
+    if (!body) return;
+    if (!ov) {
+      body.innerHTML = '<div class="empty-state"><h3>Carregando dados globais...</h3></div>';
+      return;
+    }
+
+    if (state.platformTab === 'overview') {
+      body.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Lojas ativas</div><div class="kpi-value accent">${ov.activeStores}/${ov.totalStores}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Pedidos globais</div><div class="kpi-value">${ov.totalOrders}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Faturamento</div><div class="kpi-value accent">${escapeHtml(M.formatBRL(ov.totalRevenue))}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Usuários</div><div class="kpi-value">${ov.users.admins + ov.users.storeOwners + ov.users.customers}</div></div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-head">
+            <h3>Resumo por estabelecimento</h3>
+            <button type="button" class="btn-primary btn-sm" id="btnNewStoreQuick">+ Novo estabelecimento</button>
+          </div>
+          <div class="list-stack">
+            ${ov.stores
+              .map(
+                (st) => `
+              <div class="manage-row">
+                <span class="brand-mark"><img src="${escapeHtml(safeSrc(st.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(st.name)}"></span>
+                <div class="manage-row-info">
+                  <div class="manage-row-title">${escapeHtml(st.name)} <span class="status-badge tone-brand" style="margin-left:6px">${escapeHtml(st.plan)}</span></div>
+                  <div class="manage-row-sub">${st.stats.totalOrders} pedidos · ${escapeHtml(M.formatBRL(st.stats.revenue))} · ${st.stats.activeProducts} itens ativos</div>
+                </div>
+                <div class="manage-row-actions">
+                  <button type="button" class="btn-secondary btn-sm" data-switch-manage="${escapeHtml(st.slug)}">Gerenciar</button>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.platformTab === 'stores') {
+      body.innerHTML = `
+        <div class="panel-card">
+          <div class="panel-card-head">
+            <h2>Estabelecimentos (${ov.stores.length})</h2>
+            <button type="button" class="btn-primary btn-sm" id="btnNewStore">+ Novo estabelecimento</button>
+          </div>
+          <div class="list-stack">
+            ${ov.stores
+              .map(
+                (st) => `
+              <div class="manage-row">
+                <span class="brand-mark" style="border-color:${escapeHtml(st.primaryColor || '#e86614')}"><img src="${escapeHtml(safeSrc(st.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(st.name)}"></span>
+                <div class="manage-row-info">
+                  <div class="manage-row-title">${escapeHtml(st.name)}</div>
+                  <div class="manage-row-sub">slug: <code>${escapeHtml(st.slug)}</code> · plano: ${escapeHtml(st.plan)} · ${escapeHtml(st.city || '')}</div>
+                </div>
+                <div class="manage-row-actions">
+                  <label class="ios-switch" title="${st.active ? 'Ativa' : 'Pausada'}">
+                    <input type="checkbox" data-toggle-store-active="${escapeHtml(st.id)}" ${st.active ? 'checked' : ''}>
+                    <span class="ios-switch-track"></span>
+                  </label>
+                  <button type="button" class="btn-secondary btn-sm" data-switch-menu="${escapeHtml(st.slug)}">Ver cardápio</button>
+                  <button type="button" class="btn-primary btn-sm" data-switch-manage="${escapeHtml(st.slug)}">Gerenciar</button>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.platformTab === 'users') {
+      body.innerHTML = `
+        <div class="panel-card">
+          <div class="panel-card-head">
+            <h2>Usuários da Plataforma</h2>
+            <button type="button" class="btn-primary btn-sm" id="btnNewStaff">+ Novo acesso</button>
+          </div>
+          <div class="filter-row">
+            ${[
+              ['all', 'Todos'],
+              ['platform_admin', 'Gestão'],
+              ['store_owner', 'Lojas'],
+              ['customer', 'Clientes'],
+            ]
+              .map(([k, l]) => `<button type="button" class="cat-pill ${state.platformUserFilter === k ? 'active' : ''}" data-user-filter="${k}">${l}</button>`)
+              .join('')}
+          </div>
+          <div class="list-stack">
+            ${state.platformUsers
+              .map(
+                (u) => `
+              <div class="manage-row">
+                <div class="account-avatar">${escapeHtml((u.name || 'U').charAt(0).toUpperCase())}</div>
+                <div class="manage-row-info">
+                  <div class="manage-row-title">${escapeHtml(u.name)}</div>
+                  <div class="manage-row-sub">${escapeHtml(u.email || ('+55 ' + M.formatBrPhone(u.phone)))}</div>
+                </div>
+                <span class="status-badge tone-${u.role === 'platform_admin' ? 'brand' : u.role === 'store_owner' ? 'info' : 'ok'}">${u.role === 'platform_admin' ? 'Gestão' : u.role === 'store_owner' ? 'Loja' : 'Cliente'}</span>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    body.innerHTML = `
+      <div class="panel-card">
+        <h3>Auditoria Recente</h3>
+        <div class="list-stack">
+          ${state.platformAudit
+            .map(
+              (a) => `
+            <div class="manage-row" style="padding:10px 12px">
+              <div class="manage-row-info">
+                <div class="manage-row-title">${escapeHtml(a.action)}</div>
+                <div class="manage-row-sub">${escapeHtml(a.actorRole)} · ${escapeHtml(formatDateTime(a.createdAt))} · ${escapeHtml(JSON.stringify(a.details || {}))}</div>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  /* Reusable CRUD Editor Modal */
+  function openEditor(title, html, editorState) {
+    state.editorState = editorState || {};
+    document.getElementById('editorModalTitle').textContent = title;
+    document.getElementById('editorModalBody').innerHTML = html;
+    document.getElementById('editorModal').classList.remove('hidden');
+  }
+
+  function closeEditor() {
+    document.getElementById('editorModal').classList.add('hidden');
+    state.editorState = null;
+  }
+
+  function openProductEditor(prodId) {
+    const existing = prodId ? productMap().get(prodId) : null;
+    const ingList = existing ? [...(existing.ingredients || [])] : ['Pão', 'Hambúrguer'];
+    const imgObj = existing?.image || { type: 'img', src: 'img/hero.jpg' };
+
+    const cats = state.categories.filter((c) => c.id !== 'destaques');
+    const es = { type: 'product', id: existing?.id || null, ingredients: ingList, image: { ...imgObj } };
+
+    openEditor(
+      existing ? `Editar ${existing.name}` : 'Novo item do cardápio',
+      `
+      <form id="productEditorForm" style="display:flex;flex-direction:column;gap:12px">
+        <div class="form-grid">
+          <div class="field full"><label for="peName">Nome do item</label><input type="text" id="peName" required value="${escapeHtml(existing?.name || '')}"></div>
+          <div class="field">
+            <label for="peCat">Categoria</label>
+            <select id="peCat">${cats.map((c) => `<option value="${escapeHtml(c.id)}" ${existing?.category === c.id ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select>
+          </div>
+          <div class="field"><label for="pePrice">Preço R$ (vazio = consulta)</label><input type="number" step="0.50" min="0" id="pePrice" value="${existing && existing.price !== null ? escapeHtml(existing.price) : ''}"></div>
+          <div class="field"><label for="pePrep">Tempo de preparo (min)</label><input type="number" min="1" max="180" id="pePrep" value="${escapeHtml(existing?.prepTimeMinutes || 15)}"></div>
+          <div class="field" style="flex-direction:row;align-items:center;gap:14px;padding-top:18px">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)"><input type="checkbox" id="peFeatured" ${existing?.featured ? 'checked' : ''}> Destaque</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)"><input type="checkbox" id="peExtras" ${existing?.allowExtras !== false ? 'checked' : ''}> Adicionais</label>
+          </div>
+          <div class="field full"><label for="peDesc">Descrição</label><textarea id="peDesc">${escapeHtml(existing?.description || '')}</textarea></div>
+        </div>
+
+        <div>
+          <p class="section-caption">Ingredientes do lanche</p>
+          <div class="chip-list" id="peIngList" style="margin-bottom:8px"></div>
+          <div style="display:flex;gap:8px">
+            <input type="text" id="peIngInput" placeholder="Adicionar ingrediente (ex.: Cebola caramelizada)" style="flex:1;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px">
+            <button type="button" class="btn-secondary btn-sm" id="peIngAddBtn">+ Incluir</button>
+          </div>
+        </div>
+
+        <div>
+          <p class="section-caption">Foto do produto</p>
+          <div class="photo-preview-box" style="margin-bottom:8px">
+            <img id="peImgPreview" src="${escapeHtml(safeSrc(imgObj.src))}" alt="Prévia">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <label class="upload-label">Enviar foto do aparelho<input type="file" accept="image/png,image/jpeg,image/webp" id="peFileInput"></label>
+              <select id="pePresetSelect" style="padding:6px 8px;border:1px solid var(--border-strong);border-radius:8px;font-size:12px">
+                <option value="">Ou escolher da galeria...</option>
+                ${PRESET_IMAGES.map((pr) => `<option value="${escapeHtml(pr.src)}">${escapeHtml(pr.label)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-primary btn-block">Salvar produto</button>
+      </form>`,
+      es
+    );
+    renderProductEditorIngredients();
+  }
+
+  function renderProductEditorIngredients() {
+    const listEl = document.getElementById('peIngList');
+    if (!listEl || !state.editorState) return;
+    listEl.innerHTML = state.editorState.ingredients
+      .map(
+        (ing, idx) => `<span class="ing-chip-remove">${escapeHtml(ing)} <button type="button" data-pe-rm-ing="${idx}" aria-label="Remover">×</button></span>`
+      )
+      .join('');
+  }
+
+  function openZoneEditor(zoneId) {
+    const existing = zoneId ? state.zones.find((z) => z.id === zoneId) : null;
+    openEditor(
+      existing ? `Editar região` : 'Nova região de entrega',
+      `
+      <form id="zoneEditorForm" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field"><label for="zeName">Nome da região</label><input type="text" id="zeName" required placeholder="Ex.: Zona Sul" value="${escapeHtml(existing?.name || '')}"></div>
+        <div class="field"><label for="zeHoods">Bairros incluídos</label><input type="text" id="zeHoods" placeholder="Ex.: Vila Rica, Jardim das Flores" value="${escapeHtml(existing?.neighborhoods || '')}"></div>
+        <div class="form-grid">
+          <div class="field"><label for="zeFee">Valor do frete (R$)</label><input type="number" step="0.50" min="0" id="zeFee" required value="${escapeHtml(existing ? existing.fee : 7)}"></div>
+          <div class="field"><label for="zeMin">Tempo extra de entrega (min)</label><input type="number" min="0" max="180" id="zeMin" value="${escapeHtml(existing ? existing.extraMinutes : 15)}"></div>
+        </div>
+        <button type="submit" class="btn-primary btn-block">Salvar região</button>
+      </form>`,
+      { type: 'zone', id: existing?.id || null }
+    );
+  }
+
+  function openNewStoreEditor() {
+    openEditor(
+      'Novo estabelecimento',
+      `
+      <form id="storeEditorForm" style="display:flex;flex-direction:column;gap:12px">
+        <div class="form-grid">
+          <div class="field"><label for="nsName">Nome da loja</label><input type="text" id="nsName" required placeholder="Ex.: Burger da Praça"></div>
+          <div class="field"><label for="nsSlug">Slug (opcional)</label><input type="text" id="nsSlug" placeholder="burger-da-praca"></div>
+          <div class="field"><label for="nsCity">Cidade</label><input type="text" id="nsCity" value="Pindamonhangaba - SP"></div>
+          <div class="field"><label for="nsWhatsapp">WhatsApp</label><input type="tel" id="nsWhatsapp" placeholder="(12) 99999-9999"></div>
+          <div class="field">
+            <label for="nsPlan">Plano</label>
+            <select id="nsPlan"><option value="start">Start</option><option value="pro" selected>Pro</option><option value="enterprise">Enterprise</option></select>
+          </div>
+          <div class="field"><label for="nsColor">Cor principal</label><input type="color" id="nsColor" value="#e86614" style="height:44px;padding:4px"></div>
+          <div class="field full"><label for="nsOwnerName">Nome do responsável</label><input type="text" id="nsOwnerName" placeholder="Ex.: João Silva"></div>
+          <div class="field"><label for="nsOwnerEmail">E-mail de acesso</label><input type="email" id="nsOwnerEmail" required placeholder="dono@loja.com"></div>
+          <div class="field"><label for="nsOwnerPass">Senha inicial</label><input type="password" id="nsOwnerPass" required minlength="6" placeholder="Mín. 6 caracteres"></div>
+        </div>
+        <button type="submit" class="btn-primary btn-block">Criar estabelecimento</button>
+      </form>`,
+      { type: 'store' }
+    );
+  }
+
+  function openNewStaffEditor() {
+    const stores = state.platformOverview?.stores || state.publicStores;
+    openEditor(
+      'Novo usuário administrativo',
+      `
+      <form id="staffEditorForm" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field"><label for="suName">Nome</label><input type="text" id="suName" required></div>
+        <div class="field"><label for="suEmail">E-mail</label><input type="email" id="suEmail" required></div>
+        <div class="field"><label for="suPass">Senha (mín. 6 caracteres)</label><input type="password" id="suPass" required minlength="6"></div>
+        <div class="field">
+          <label for="suRole">Perfil</label>
+          <select id="suRole">
+            <option value="store_owner">Responsável da Loja</option>
+            <option value="platform_admin">Gestão da Plataforma</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="suStore">Estabelecimento (para Loja)</label>
+          <select id="suStore">${stores.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')}</select>
+        </div>
+        <button type="submit" class="btn-primary btn-block">Criar acesso</button>
+      </form>`,
+      { type: 'staff' }
+    );
+  }
+
+  /* Auth View */
   function renderAuthView() {
     const box = document.getElementById('authBox');
-    const phoneDigits = digitsOnly(state.authPhoneDraft);
+    const tabs = `
+      <div class="ios-segmented full" style="margin-bottom:2px">
+        <button type="button" class="ios-seg-btn ${state.authTab === 'customer' ? 'active' : ''}" data-auth-tab="customer">Cliente</button>
+        <button type="button" class="ios-seg-btn ${state.authTab === 'staff' ? 'active' : ''}" data-auth-tab="staff">Loja / Gestão</button>
+      </div>
+    `;
+
+    if (state.authTab === 'staff') {
+      box.innerHTML = `
+        <div class="auth-brand">
+          <span class="brand-mark"><img src="${escapeHtml(safeSrc(state.store.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(state.store.name)}"></span>
+          <span>${escapeHtml(state.store.name)}</span>
+        </div>
+        <h1>Acesso</h1>
+        <p class="auth-sub">Entre no Painel da Loja ou Gestão da Plataforma.</p>
+        ${tabs}
+        <form id="authStaffForm" style="display:flex;flex-direction:column;gap:12px">
+          <div class="field"><label for="staffEmailInput">E-mail</label><input type="email" id="staffEmailInput" required placeholder="seu@email.com" autocomplete="username"></div>
+          <div class="field"><label for="staffPassInput">Senha</label><input type="password" id="staffPassInput" required placeholder="Sua senha" autocomplete="current-password"></div>
+          <button type="submit" class="btn-primary btn-block">Entrar</button>
+        </form>
+      `;
+      return;
+    }
+
+    const phoneDigits = M.normalizeBrPhone(state.authPhoneDraft);
     const validPhone = phoneDigits.length >= 10 && phoneDigits.length <= 11;
 
     if (state.authStep === 'phone') {
       box.innerHTML = `
         <div class="auth-brand">
-          <span class="brand-mark brand-mark-dark"><img src="img/logo_hd.png" alt="Lu Burguers"></span>
-          <span>${escapeHtml(state.config.name)}</span>
+          <span class="brand-mark"><img src="${escapeHtml(safeSrc(state.store.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(state.store.name)}"></span>
+          <span>${escapeHtml(state.store.name)}</span>
         </div>
         <h1>Entrar</h1>
-        <p class="auth-sub">Sua próxima refeição em poucos cliques.</p>
-        <form id="authPhoneForm" style="display:flex;flex-direction:column;gap:14px">
+        <p class="auth-sub">Acompanhe seus pedidos e fale com a loja.</p>
+        ${tabs}
+        <form id="authPhoneForm" style="display:flex;flex-direction:column;gap:12px">
           <div class="field">
-            <label for="authPhoneInput">Celular</label>
+            <label for="authPhoneInput">Celular (WhatsApp)</label>
             <div class="phone-input-wrap">
               <span class="phone-prefix">+55</span>
               <input type="tel" id="authPhoneInput" inputmode="numeric" placeholder="(12) 90000-0000" value="${escapeHtml(state.authPhoneDraft)}">
@@ -1356,44 +2305,30 @@
           </div>
           <button type="submit" class="btn-primary btn-block" id="authContinueBtn" ${validPhone ? '' : 'disabled'}>Continuar</button>
         </form>
-        <p class="auth-terms">Ao continuar, você concorda com os <a href="#termos" id="authTermsLink">Termos</a> e a <a href="#privacidade" id="authPrivLink">Política de Privacidade</a>.</p>
       `;
-      const input = document.getElementById('authPhoneInput');
-      if (input) input.focus();
       return;
     }
 
     box.innerHTML = `
       <div class="auth-brand">
-        <span class="brand-mark brand-mark-dark"><img src="img/logo_hd.png" alt="Lu Burguers"></span>
-        <span>${escapeHtml(state.config.name)}</span>
+        <span class="brand-mark"><img src="${escapeHtml(safeSrc(state.store.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(state.store.name)}"></span>
+        <span>${escapeHtml(state.store.name)}</span>
       </div>
-      <h1>Quase lá!</h1>
-      <p class="auth-sub">+55 ${escapeHtml(formatBrPhone(phoneDigits))}</p>
-      <form id="authProfileForm" style="display:flex;flex-direction:column;gap:14px">
-        <div class="field">
-          <label for="authNameInput">Seu nome</label>
-          <input type="text" id="authNameInput" required placeholder="Como devemos te chamar?" value="${escapeHtml(state.user?.name || '')}">
-        </div>
-        <div class="field">
-          <label for="authAddrInput">Endereço padrão (opcional)</label>
-          <input type="text" id="authAddrInput" placeholder="Rua, número e bairro" value="${escapeHtml(state.user?.address || '')}">
-        </div>
+      <h1>Quase lá</h1>
+      <p class="auth-sub">+55 ${escapeHtml(M.formatBrPhone(phoneDigits))}</p>
+      <form id="authProfileForm" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field"><label for="authNameInput">Seu nome</label><input type="text" id="authNameInput" required placeholder="Como devemos te chamar?"></div>
+        <div class="field"><label for="authAddrInput">Endereço padrão (opcional)</label><input type="text" id="authAddrInput" placeholder="Rua, número e bairro"></div>
         <button type="submit" class="btn-primary btn-block">Concluir acesso</button>
         <button type="button" class="btn-secondary btn-block" id="authBackPhoneBtn">Trocar número</button>
       </form>
     `;
-    const nameInput = document.getElementById('authNameInput');
-    if (nameInput) nameInput.focus();
   }
 
   function copyToClipboard(text) {
     if (!text) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => showToast('Resumo copiado!'))
-        .catch(() => showToast('Não foi possível copiar.'));
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('Resumo copiado!')).catch(() => showToast('Não foi possível copiar.'));
     } else {
       const ta = document.createElement('textarea');
       ta.value = text;
@@ -1409,13 +2344,10 @@
     }
   }
 
-  /* Global Event Delegation */
+  /* Global Click Delegation */
   document.addEventListener('click', async (e) => {
     const navBtn = e.target.closest('[data-nav]');
-    if (navBtn) {
-      switchView(navBtn.dataset.nav);
-      return;
-    }
+    if (navBtn) return switchView(navBtn.dataset.nav);
 
     const catBtn = e.target.closest('[data-cat]');
     if (catBtn) {
@@ -1425,50 +2357,38 @@
       document.getElementById('searchInput').value = '';
       renderCategoryPills();
       renderMenuSections();
-      const target = document.getElementById('sec-' + catId);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      document.getElementById('sec-' + catId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
 
     const itemCard = e.target.closest('[data-open-item]');
-    if (itemCard) {
-      openItemModal(itemCard.dataset.openItem);
-      return;
-    }
+    if (itemCard) return openItemModal(itemCard.dataset.openItem);
 
-    const ordersTabBtn = e.target.closest('[data-orders-tab]');
-    if (ordersTabBtn) {
-      state.ordersTab = ordersTabBtn.dataset.ordersTab;
-      renderOrdersView();
-      return;
-    }
-
-    const storeFilterBtn = e.target.closest('[data-store-filter]');
-    if (storeFilterBtn) {
-      state.storeFilter = storeFilterBtn.dataset.storeFilter;
-      renderOrdersView();
+    const ingBtn = e.target.closest('[data-toggle-ing]');
+    if (ingBtn) {
+      const ing = ingBtn.dataset.toggleIng;
+      if (state.modalRemovedIng.has(ing)) state.modalRemovedIng.delete(ing);
+      else state.modalRemovedIng.add(ing);
+      renderItemModal();
       return;
     }
 
     const bagDec = e.target.closest('[data-bag-dec]');
     if (bagDec) {
-      const idx = Number(bagDec.dataset.bagDec);
-      if (state.bag[idx]) {
-        state.bag[idx].qty -= 1;
-        if (state.bag[idx].qty <= 0) state.bag.splice(idx, 1);
+      const i = Number(bagDec.dataset.bagDec);
+      if (state.bag[i]) {
+        state.bag[i].qty -= 1;
+        if (state.bag[i].qty <= 0) state.bag.splice(i, 1);
         saveBag();
         renderBagDrawer();
       }
       return;
     }
-
     const bagInc = e.target.closest('[data-bag-inc]');
     if (bagInc) {
-      const idx = Number(bagInc.dataset.bagInc);
-      if (state.bag[idx]) {
-        state.bag[idx].qty += 1;
+      const i = Number(bagInc.dataset.bagInc);
+      if (state.bag[i]) {
+        state.bag[i].qty += 1;
         saveBag();
         renderBagDrawer();
       }
@@ -1479,11 +2399,16 @@
     if (checkoutMode) {
       state.deliveryMode = checkoutMode.dataset.checkoutMode;
       writeStorage(STORAGE_KEYS.mode, state.deliveryMode);
-      renderStoreHeader();
       renderBagDrawer();
       return;
     }
-
+    const zoneBtn = e.target.closest('[data-select-zone]');
+    if (zoneBtn) {
+      state.selectedZoneId = zoneBtn.dataset.selectZone;
+      writeStorage(STORAGE_KEYS.zone, state.selectedZoneId);
+      renderBagDrawer();
+      return;
+    }
     const payBtn = e.target.closest('[data-pay]');
     if (payBtn) {
       state.checkoutPayment = payBtn.dataset.pay;
@@ -1491,12 +2416,28 @@
       return;
     }
 
-    const statusBtn = e.target.closest('[data-set-status]');
-    if (statusBtn) {
-      const [orderId, newStatus] = statusBtn.dataset.setStatus.split('|');
+    // Order actions
+    const editOrd = e.target.closest('[data-edit-order]');
+    if (editOrd) return openEditOrderModal(editOrd.dataset.editOrder);
+
+    const cancelOrd = e.target.closest('[data-cancel-order]');
+    if (cancelOrd) {
+      const id = cancelOrd.dataset.cancelOrder;
+      if (state.pendingCancelOrderId !== id) {
+        state.pendingCancelOrderId = id;
+        renderOrdersView();
+        setTimeout(() => {
+          if (state.pendingCancelOrderId === id) {
+            state.pendingCancelOrderId = '';
+            if (state.view === 'orders') renderOrdersView();
+          }
+        }, 4000);
+        return;
+      }
       try {
-        await storeService.updateOrder(orderId, { status: newStatus });
-        showToast(`Status atualizado para "${ORDER_STATUSES[newStatus]?.label || newStatus}".`);
+        await API.updateOrderStatus(state.activeSlug, id, { status: 'cancelado' });
+        state.pendingCancelOrderId = '';
+        showToast('Pedido cancelado.');
         await loadOrders();
       } catch (err) {
         showToast(err.message);
@@ -1504,23 +2445,81 @@
       return;
     }
 
-    const deleteBtn = e.target.closest('[data-delete-order]');
-    if (deleteBtn) {
-      const id = deleteBtn.dataset.deleteOrder;
-      if (state.pendingDeleteId !== id) {
-        state.pendingDeleteId = id;
-        renderOrdersView();
-        setTimeout(() => {
-          if (state.pendingDeleteId === id) {
-            state.pendingDeleteId = '';
-            if (state.view === 'orders') renderOrdersView();
-          }
-        }, 4000);
+    // Edit order modal actions
+    const eoDec = e.target.closest('[data-eo-dec]');
+    if (eoDec && state.editingOrder) {
+      const i = Number(eoDec.dataset.eoDec);
+      if (state.editingOrder.items[i] && state.editingOrder.items[i].qty > 1) {
+        state.editingOrder.items[i].qty -= 1;
+        renderEditOrderModal();
+      }
+      return;
+    }
+    const eoInc = e.target.closest('[data-eo-inc]');
+    if (eoInc && state.editingOrder) {
+      const i = Number(eoInc.dataset.eoInc);
+      if (state.editingOrder.items[i]) {
+        state.editingOrder.items[i].qty = Math.min(50, state.editingOrder.items[i].qty + 1);
+        renderEditOrderModal();
+      }
+      return;
+    }
+    const eoRm = e.target.closest('[data-eo-rm]');
+    if (eoRm && state.editingOrder && state.editingOrder.items.length > 1) {
+      state.editingOrder.items.splice(Number(eoRm.dataset.eoRm), 1);
+      renderEditOrderModal();
+      return;
+    }
+    const eoMode = e.target.closest('[data-eo-mode]');
+    if (eoMode && state.editingOrder) {
+      state.editingOrder.deliveryMode = eoMode.dataset.eoMode;
+      renderEditOrderModal();
+      return;
+    }
+    const eoPay = e.target.closest('[data-eo-pay]');
+    if (eoPay && state.editingOrder) {
+      state.editingOrder.paymentMethod = eoPay.dataset.eoPay;
+      renderEditOrderModal();
+      return;
+    }
+
+    // Store panel tabs & actions
+    const stTab = e.target.closest('[data-store-tab]');
+    if (stTab) {
+      state.storeTab = stTab.dataset.storeTab;
+      renderStorePanel();
+      if (state.storeTab === 'messages') loadChatData();
+      return;
+    }
+    const stFilter = e.target.closest('[data-store-order-filter]');
+    if (stFilter) {
+      state.storeOrderFilter = stFilter.dataset.storeOrderFilter;
+      renderStorePanelBody();
+      return;
+    }
+    const statusBtn = e.target.closest('[data-set-status]');
+    if (statusBtn) {
+      const [id, st] = statusBtn.dataset.setStatus.split('|');
+      try {
+        await API.updateOrderStatus(state.activeSlug, id, { status: st });
+        showToast(`Status atualizado: ${M.ORDER_STATUSES[st]?.label || st}`);
+        await loadOrders();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    const delOrd = e.target.closest('[data-delete-order]');
+    if (delOrd) {
+      const id = delOrd.dataset.deleteOrder;
+      if (state.pendingDeleteOrderId !== id) {
+        state.pendingDeleteOrderId = id;
+        renderStorePanelBody();
         return;
       }
       try {
-        await storeService.deleteOrder(id);
-        state.pendingDeleteId = '';
+        await API.deleteOrder(state.activeSlug, id);
+        state.pendingDeleteOrderId = '';
         showToast('Pedido excluído.');
         await loadOrders();
       } catch (err) {
@@ -1528,193 +2527,674 @@
       }
       return;
     }
-
-    const copyBtn = e.target.closest('[data-copy-text]');
-    if (copyBtn) {
-      copyToClipboard(copyBtn.dataset.copyText);
+    const openThreadBtn = e.target.closest('[data-open-thread]');
+    if (openThreadBtn) {
+      const [phone, name] = openThreadBtn.dataset.openThread.split('|');
+      state.storeTab = 'messages';
+      state.activeChatPhone = phone;
+      state.activeChatName = name || 'Cliente';
+      renderStorePanel();
+      await loadChatData();
+      await API.markMessagesRead(state.activeSlug, phone);
+      await loadChatData();
       return;
+    }
+    const selThread = e.target.closest('[data-select-thread]');
+    if (selThread) {
+      const [phone, name] = selThread.dataset.selectThread.split('|');
+      state.activeChatPhone = phone;
+      state.activeChatName = name || 'Cliente';
+      await loadChatData();
+      await API.markMessagesRead(state.activeSlug, phone);
+      await loadChatData();
+      return;
+    }
+
+    // Catalog editor buttons
+    if (e.target.id === 'btnNewProduct') return openProductEditor(null);
+    const editProd = e.target.closest('[data-edit-product]');
+    if (editProd) return openProductEditor(editProd.dataset.editProduct);
+    const delProd = e.target.closest('[data-delete-product]');
+    if (delProd) {
+      const id = delProd.dataset.deleteProduct;
+      if (state.pendingDeleteProdId !== id) {
+        state.pendingDeleteProdId = id;
+        renderStorePanelBody();
+        return;
+      }
+      try {
+        await API.deleteProduct(state.activeSlug, id);
+        state.pendingDeleteProdId = '';
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Produto excluído.');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'toggleCatsManage' || e.target.closest('#toggleCatsManage')) {
+      state.catsManageOpen = !state.catsManageOpen;
+      renderStorePanelBody();
+      return;
+    }
+    if (e.target.id === 'toggleAddonsManage' || e.target.closest('#toggleAddonsManage')) {
+      state.addonsManageOpen = !state.addonsManageOpen;
+      renderStorePanelBody();
+      return;
+    }
+    const delCat = e.target.closest('[data-delete-cat]');
+    if (delCat) {
+      try {
+        await API.deleteCategory(state.activeSlug, delCat.dataset.deleteCat);
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    const delAddon = e.target.closest('[data-delete-addon]');
+    if (delAddon) {
+      try {
+        await API.deleteAddon(state.activeSlug, delAddon.dataset.deleteAddon);
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    // Product editor ingredients chips
+    if (e.target.id === 'peIngAddBtn' && state.editorState) {
+      const inp = document.getElementById('peIngInput');
+      const val = (inp?.value || '').trim();
+      if (val && !state.editorState.ingredients.includes(val)) {
+        state.editorState.ingredients.push(val);
+        renderProductEditorIngredients();
+      }
+      if (inp) inp.value = '';
+      return;
+    }
+    const rmIng = e.target.closest('[data-pe-rm-ing]');
+    if (rmIng && state.editorState) {
+      state.editorState.ingredients.splice(Number(rmIng.dataset.peRmIng), 1);
+      renderProductEditorIngredients();
+      return;
+    }
+
+    // Zones
+    if (e.target.id === 'btnNewZone') return openZoneEditor(null);
+    const editZone = e.target.closest('[data-edit-zone]');
+    if (editZone) return openZoneEditor(editZone.dataset.editZone);
+    const delZone = e.target.closest('[data-delete-zone]');
+    if (delZone) {
+      const id = delZone.dataset.deleteZone;
+      if (state.pendingDeleteZoneId !== id) {
+        state.pendingDeleteZoneId = id;
+        renderStorePanelBody();
+        return;
+      }
+      try {
+        await API.deleteZone(state.activeSlug, id);
+        state.pendingDeleteZoneId = '';
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Região excluída.');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    // Photos delete
+    const delPh = e.target.closest('[data-delete-photo]');
+    if (delPh) {
+      try {
+        await API.deleteStorePhoto(state.activeSlug, delPh.dataset.deletePhoto);
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Foto removida.');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    // Platform Admin actions
+    const plTab = e.target.closest('[data-platform-tab]');
+    if (plTab) {
+      state.platformTab = plTab.dataset.platformTab;
+      renderPlatformPanel();
+      return;
+    }
+    const uFilter = e.target.closest('[data-user-filter]');
+    if (uFilter) {
+      state.platformUserFilter = uFilter.dataset.userFilter;
+      await loadPlatformData();
+      return;
+    }
+    if (e.target.id === 'btnNewStore' || e.target.id === 'btnNewStoreQuick') return openNewStoreEditor();
+    if (e.target.id === 'btnNewStaff') return openNewStaffEditor();
+    const swManage = e.target.closest('[data-switch-manage]');
+    if (swManage) {
+      await loadBootstrap(swManage.dataset.switchManage);
+      state.storeTab = 'orders';
+      return switchView('storePanel');
+    }
+    const swMenu = e.target.closest('[data-switch-menu]');
+    if (swMenu) {
+      await loadBootstrap(swMenu.dataset.switchMenu);
+      return switchView('menu');
+    }
+
+    // Misc
+    const copyBtn = e.target.closest('[data-copy-text]');
+    if (copyBtn) return copyToClipboard(copyBtn.dataset.copyText);
+
+    const authTabBtn = e.target.closest('[data-auth-tab]');
+    if (authTabBtn) {
+      state.authTab = authTabBtn.dataset.authTab;
+      return renderAuthView();
     }
 
     if (e.target.id === 'clearSearchBtn') {
       state.searchQuery = '';
       document.getElementById('searchInput').value = '';
-      renderMenuSections();
-      return;
+      return renderMenuSections();
     }
-
-    if (e.target.id === 'bagGoMenuBtn' || e.target.id === 'ordersGoMenuBtn') {
+    if (e.target.id === 'bagGoMenuBtn') {
       closeBagDrawer();
-      switchView('menu');
-      return;
+      return switchView('menu');
     }
-
-    if (e.target.id === 'ordersGoLoginBtn' || e.target.id === 'profileGoAuthBtn') {
-      switchView('auth');
-      return;
-    }
-
     if (e.target.id === 'confirmGoOrdersBtn') {
       closeConfirmModal();
-      state.ordersTab = 'store';
-      switchView('orders');
-      return;
+      return switchView('orders');
     }
-
-    if (e.target.id === 'settingsToggleBtn' || e.target.closest('#settingsToggleBtn')) {
-      state.settingsOpen = !state.settingsOpen;
-      renderOrdersView();
-      return;
+    if (e.target.id === 'goStoreMessagesBtn') {
+      state.storeTab = 'messages';
+      return switchView('storePanel');
     }
-
+    if (e.target.id === 'profileGoCustomerAuth') {
+      state.authTab = 'customer';
+      return switchView('auth');
+    }
+    if (e.target.id === 'profileGoStaffAuth') {
+      state.authTab = 'staff';
+      return switchView('auth');
+    }
+    if (e.target.id === 'authBackPhoneBtn') {
+      state.authStep = 'phone';
+      return renderAuthView();
+    }
     if (e.target.id === 'logoutBtn') {
+      await API.logout();
       state.user = null;
-      writeStorage(STORAGE_KEYS.user, null);
+      state.orders = [];
+      state.chatMessages = [];
+      state.chatThreads = [];
+      state.chatUnreadCount = 0;
       renderBadges();
       renderProfileView();
       showToast('Você saiu da conta.');
       return;
     }
 
-    if (e.target.id === 'authBackPhoneBtn') {
-      state.authStep = 'phone';
-      renderAuthView();
-      return;
-    }
-
-    if (e.target.id === 'authTermsLink' || e.target.id === 'authPrivLink') {
-      e.preventDefault();
-      showToast('Seus dados são usados apenas para confirmar e entregar seu pedido.');
-      return;
-    }
-
+    // Backdrop close
     if (e.target === document.getElementById('itemModal')) closeItemModal();
     if (e.target === document.getElementById('bagDrawer')) closeBagDrawer();
     if (e.target === document.getElementById('confirmModal')) closeConfirmModal();
+    if (e.target === document.getElementById('editOrderModal')) closeEditOrderModal();
+    if (e.target === document.getElementById('editorModal')) closeEditor();
   });
 
-  document.addEventListener('change', (e) => {
+  /* Change Delegation (switches, uploads, selects) */
+  document.addEventListener('change', async (e) => {
     const addonCb = e.target.closest('[data-addon]');
     if (addonCb && state.modalItem) {
       if (addonCb.checked) state.modalExtras.add(addonCb.dataset.addon);
       else state.modalExtras.delete(addonCb.dataset.addon);
-      updateItemModalFooter();
+      return updateItemModalFooter();
+    }
+
+    if (e.target.id === 'storeSwitchSelect') {
+      await loadBootstrap(e.target.value);
+      if (state.user) {
+        await loadOrders();
+        await loadChatData();
+      }
+      if (state.view === 'storePanel') renderStorePanel();
+      return;
+    }
+
+    if (e.target.id === 'catalogCategoryFilter') {
+      state.catalogCategory = e.target.value;
+      return renderStorePanelBody();
+    }
+
+    if (e.target.id === 'eoZone' && state.editingOrder) {
+      state.editingOrder.deliveryZoneId = e.target.value;
+      return renderEditOrderModal();
+    }
+
+    const togProd = e.target.closest('[data-toggle-product]');
+    if (togProd) {
+      try {
+        await API.updateProduct(state.activeSlug, togProd.dataset.toggleProduct, { available: togProd.checked });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast(togProd.checked ? 'Produto ativado.' : 'Marcado como esgotado.');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const togZone = e.target.closest('[data-toggle-zone]');
+    if (togZone) {
+      try {
+        await API.updateZone(state.activeSlug, togZone.dataset.toggleZone, { active: togZone.checked });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const togStore = e.target.closest('[data-toggle-store-active]');
+    if (togStore) {
+      try {
+        await API.updatePlatformStoreMeta(togStore.dataset.toggleStoreActive, { active: togStore.checked });
+        await loadPlatformData();
+        await loadPublicStores();
+        showToast(togStore.checked ? 'Loja ativada.' : 'Loja pausada.');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const hOpen = e.target.closest('[data-hour-open]');
+    if (hOpen) {
+      const idx = Number(hOpen.dataset.hourOpen);
+      const start = document.querySelector(`[data-hour-start="${idx}"]`);
+      const end = document.querySelector(`[data-hour-end="${idx}"]`);
+      if (start) start.disabled = !hOpen.checked;
+      if (end) end.disabled = !hOpen.checked;
+      return;
+    }
+
+    if (e.target.id === 'pePresetSelect' && state.editorState && e.target.value) {
+      state.editorState.image = { type: 'img', src: e.target.value };
+      const prev = document.getElementById('peImgPreview');
+      if (prev) prev.src = e.target.value;
+      return;
+    }
+
+    // File uploads (compressed client-side before sending)
+    if (e.target.id === 'peFileInput' && e.target.files?.[0] && state.editorState) {
+      try {
+        const dataUrl = await API.compressImageFileToDataUrl(e.target.files[0], 800, 0.82);
+        const uploaded = await API.uploadImage(state.activeSlug, dataUrl);
+        state.editorState.image = { type: 'img', src: uploaded.url };
+        const prev = document.getElementById('peImgPreview');
+        if (prev) prev.src = uploaded.url;
+        showToast('Foto carregada!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'uploadLogoInput' && e.target.files?.[0]) {
+      try {
+        const dataUrl = await API.compressImageFileToDataUrl(e.target.files[0], 500, 0.86);
+        const uploaded = await API.uploadImage(state.activeSlug, dataUrl);
+        await API.updateStoreConfig(state.activeSlug, { logoUrl: uploaded.url });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Logo atualizado!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'uploadBannerInput' && e.target.files?.[0]) {
+      try {
+        const dataUrl = await API.compressImageFileToDataUrl(e.target.files[0], 1200, 0.8);
+        const uploaded = await API.uploadImage(state.activeSlug, dataUrl);
+        await API.updateStoreConfig(state.activeSlug, { bannerUrl: uploaded.url });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Banner atualizado!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'uploadGalleryInput' && e.target.files?.[0]) {
+      try {
+        const dataUrl = await API.compressImageFileToDataUrl(e.target.files[0], 900, 0.8);
+        const caption = e.target.files[0].name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Nosso espaço';
+        await API.addStorePhoto(state.activeSlug, { dataUrl, caption });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Foto adicionada à galeria!');
+      } catch (err) {
+        showToast(err.message);
+      }
     }
   });
 
+  /* Input Delegation */
   document.addEventListener('input', (e) => {
     if (e.target.id === 'searchInput') {
       state.searchQuery = e.target.value;
-      renderMenuSections();
+      return renderMenuSections();
+    }
+    if (e.target.id === 'catalogSearchInput') {
+      state.catalogSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      renderStorePanelBody();
+      const restored = document.getElementById('catalogSearchInput');
+      if (restored) {
+        restored.focus();
+        try { restored.setSelectionRange(pos, pos); } catch {}
+      }
       return;
     }
-
-    if (e.target.id === 'itemNotesInput') {
-      state.modalNotes = e.target.value;
-      return;
-    }
-
-    if (e.target.id === 'coName') {
-      state.checkoutName = e.target.value;
-      return;
-    }
-
-    if (e.target.id === 'coAddress') {
-      state.checkoutAddress = e.target.value;
-      return;
-    }
-
-    if (e.target.id === 'coChange') {
-      state.checkoutChangeFor = e.target.value;
-      return;
-    }
-
-    if (
-      e.target.id === 'coPhone' ||
-      e.target.id === 'pfPhone' ||
-      e.target.id === 'stWhatsapp'
-    ) {
-      e.target.value = formatBrPhone(e.target.value);
+    if (e.target.id === 'itemNotesInput') state.modalNotes = e.target.value;
+    if (e.target.id === 'coName') state.checkoutName = e.target.value;
+    if (e.target.id === 'coAddress') state.checkoutAddress = e.target.value;
+    if (e.target.id === 'coChange') state.checkoutChangeFor = e.target.value;
+    if (e.target.id === 'eoAddr' && state.editingOrder) state.editingOrder.address = e.target.value;
+    if (e.target.id === 'eoChange' && state.editingOrder) state.editingOrder.changeFor = e.target.value;
+    if (['coPhone', 'pfPhone', 'stWhatsapp', 'nsWhatsapp'].includes(e.target.id)) {
+      e.target.value = M.formatBrPhone(e.target.value);
       if (e.target.id === 'coPhone') state.checkoutPhone = e.target.value;
-      return;
     }
-
     if (e.target.id === 'authPhoneInput') {
-      const formatted = formatBrPhone(e.target.value);
-      e.target.value = formatted;
-      state.authPhoneDraft = formatted;
-      const d = digitsOnly(formatted);
+      const f = M.formatBrPhone(e.target.value);
+      e.target.value = f;
+      state.authPhoneDraft = f;
+      const d = M.normalizeBrPhone(f);
       const btn = document.getElementById('authContinueBtn');
       if (btn) btn.disabled = !(d.length >= 10 && d.length <= 11);
     }
   });
 
+  /* Form Submit Delegation */
   document.addEventListener('submit', async (e) => {
-    if (e.target.id === 'checkoutForm') {
-      await submitOrder(e);
-      return;
-    }
+    if (e.target.id === 'checkoutForm') return submitOrder(e);
 
     if (e.target.id === 'authPhoneForm') {
       e.preventDefault();
-      const d = digitsOnly(state.authPhoneDraft);
-      if (d.length < 10 || d.length > 11) return;
+      if (M.normalizeBrPhone(state.authPhoneDraft).length < 10) return;
       state.authStep = 'profile';
-      renderAuthView();
-      return;
+      return renderAuthView();
     }
-
     if (e.target.id === 'authProfileForm') {
       e.preventDefault();
-      const name = (document.getElementById('authNameInput')?.value || '').trim();
-      const address = (document.getElementById('authAddrInput')?.value || '').trim();
-      if (name.length < 2) return;
-      state.user = {
-        name,
-        phone: digitsOnly(state.authPhoneDraft),
-        address,
-      };
-      writeStorage(STORAGE_KEYS.user, state.user);
-      renderBadges();
-      showToast(`Bem-vindo(a), ${name}!`);
-      switchView(state.prevView || 'menu');
+      try {
+        const name = (document.getElementById('authNameInput')?.value || '').trim();
+        const address = (document.getElementById('authAddrInput')?.value || '').trim();
+        const res = await API.loginCustomer({
+          phone: state.authPhoneDraft,
+          name,
+          address,
+        });
+        state.user = res.user;
+        await Promise.all([loadOrders(), loadChatData()]);
+        showToast(`Bem-vindo(a), ${res.user.name}!`);
+        switchView(state.prevView === 'auth' ? 'menu' : state.prevView);
+      } catch (err) {
+        showToast(err.message);
+      }
       return;
     }
-
+    if (e.target.id === 'authStaffForm') {
+      e.preventDefault();
+      try {
+        const email = document.getElementById('staffEmailInput').value;
+        const pass = document.getElementById('staffPassInput').value;
+        const res = await API.loginStaff(email, pass);
+        state.user = res.user;
+        state.userStoreSlug = res.storeSlug;
+        if (res.storeSlug) await loadBootstrap(res.storeSlug);
+        await Promise.all([loadOrders(), loadChatData()]);
+        showToast(`Bem-vindo(a), ${res.user.name}!`);
+        if (res.user.role === 'platform_admin') {
+          await loadPlatformData();
+          switchView('platformPanel');
+        } else {
+          switchView('storePanel');
+        }
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
     if (e.target.id === 'profileForm') {
       e.preventDefault();
-      const name = (document.getElementById('pfName')?.value || '').trim();
-      const phone = digitsOnly(document.getElementById('pfPhone')?.value || '');
-      const address = (document.getElementById('pfAddress')?.value || '').trim();
-      if (name.length < 2 || phone.length < 10) {
-        showToast('Confira nome e WhatsApp.');
-        return;
+      try {
+        const res = await API.updateProfile({
+          name: document.getElementById('pfName').value,
+          phone: document.getElementById('pfPhone').value,
+          defaultAddress: document.getElementById('pfAddress')?.value,
+          defaultZoneId: document.getElementById('pfZone')?.value,
+        });
+        state.user = res.user;
+        renderBadges();
+        showToast('Dados atualizados!');
+      } catch (err) {
+        showToast(err.message);
       }
-      state.user = { name, phone, address };
-      writeStorage(STORAGE_KEYS.user, state.user);
-      renderBadges();
-      showToast('Dados salvos com sucesso!');
       return;
     }
-
-    if (e.target.id === 'storeSettingsForm') {
+    if (e.target.id === 'editOrderForm' && state.editingOrder) {
+      e.preventDefault();
+      try {
+        await API.editOrder(state.activeSlug, state.editingOrder.id, {
+          deliveryMode: state.editingOrder.deliveryMode,
+          deliveryZoneId: state.editingOrder.deliveryZoneId,
+          address: state.editingOrder.address,
+          paymentMethod: state.editingOrder.paymentMethod,
+          changeFor: state.editingOrder.changeFor,
+          items: state.editingOrder.items.map((it) => ({
+            id: it.id,
+            qty: it.qty,
+            extraIds: it.extraIds || [],
+            removedIngredients: it.removedIngredients || [],
+            notes: it.notes || '',
+          })),
+        });
+        closeEditOrderModal();
+        await loadOrders();
+        showToast('Pedido atualizado!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'customerChatForm') {
+      e.preventDefault();
+      const inp = document.getElementById('customerChatInput');
+      const bodyText = (inp?.value || '').trim();
+      if (!bodyText) return;
+      try {
+        await API.sendMessage(state.activeSlug, { body: bodyText });
+        inp.value = '';
+        await loadChatData();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'storeChatForm' && state.activeChatPhone) {
+      e.preventDefault();
+      const inp = document.getElementById('storeChatInput');
+      const bodyText = (inp?.value || '').trim();
+      if (!bodyText) return;
+      try {
+        await API.sendMessage(state.activeSlug, {
+          customerPhone: state.activeChatPhone,
+          customerName: state.activeChatName,
+          body: bodyText,
+        });
+        inp.value = '';
+        await loadChatData();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'productEditorForm' && state.editorState) {
+      e.preventDefault();
+      try {
+        const rawPrice = document.getElementById('pePrice').value;
+        const payload = {
+          name: document.getElementById('peName').value,
+          category: document.getElementById('peCat').value,
+          price: rawPrice === '' ? null : Number(rawPrice),
+          prepTimeMinutes: Number(document.getElementById('pePrep').value) || 15,
+          description: document.getElementById('peDesc').value,
+          featured: document.getElementById('peFeatured').checked,
+          allowExtras: document.getElementById('peExtras').checked,
+          ingredients: state.editorState.ingredients,
+          image: state.editorState.image,
+        };
+        if (state.editorState.id) {
+          await API.updateProduct(state.activeSlug, state.editorState.id, payload);
+        } else {
+          await API.createProduct(state.activeSlug, payload);
+        }
+        closeEditor();
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Produto salvo!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'zoneEditorForm' && state.editorState) {
       e.preventDefault();
       try {
         const payload = {
-          whatsapp: digitsOnly(document.getElementById('stWhatsapp')?.value || ''),
-          deliveryFee: Number(document.getElementById('stFee')?.value || 0),
-          deliveryTime: (document.getElementById('stDeliveryTime')?.value || '').trim(),
-          pickupTime: (document.getElementById('stPickupTime')?.value || '').trim(),
-          statusMode: document.getElementById('stStatus')?.value || 'open',
-          promoText: (document.getElementById('stPromo')?.value || '').trim(),
-          unit: {
-            name: (document.getElementById('stUnitName')?.value || '').trim(),
-            address: (document.getElementById('stUnitAddr')?.value || '').trim(),
-          },
+          name: document.getElementById('zeName').value,
+          neighborhoods: document.getElementById('zeHoods').value,
+          fee: Number(document.getElementById('zeFee').value) || 0,
+          extraMinutes: Number(document.getElementById('zeMin').value) || 0,
         };
-        state.config = await storeService.saveConfig(payload);
-        renderStoreHeader();
-        await loadOrders();
+        if (state.editorState.id) {
+          await API.updateZone(state.activeSlug, state.editorState.id, payload);
+        } else {
+          await API.createZone(state.activeSlug, payload);
+        }
+        closeEditor();
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Região salva!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'newCategoryForm') {
+      e.preventDefault();
+      try {
+        await API.createCategory(state.activeSlug, { label: document.getElementById('newCatInput').value });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Categoria adicionada!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'newAddonForm') {
+      e.preventDefault();
+      try {
+        await API.createAddon(state.activeSlug, {
+          name: document.getElementById('newAddonName').value,
+          price: Number(document.getElementById('newAddonPrice').value) || 0,
+        });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanelBody();
+        showToast('Adicional adicionado!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'storeSettingsForm') {
+      e.preventDefault();
+      try {
+        const hours = (state.store.hours || M.DEFAULT_STORE_CONFIG.hours).map((h, idx) => ({
+          day: h.day,
+          closed: !document.querySelector(`[data-hour-open="${idx}"]`)?.checked,
+          open: document.querySelector(`[data-hour-start="${idx}"]`)?.value || h.open,
+          close: document.querySelector(`[data-hour-end="${idx}"]`)?.value || h.close,
+        }));
+        await API.updateStoreConfig(state.activeSlug, {
+          name: document.getElementById('stName').value,
+          since: document.getElementById('stSince').value,
+          subtitle: document.getElementById('stSubtitle').value,
+          whatsapp: M.normalizeBrPhone(document.getElementById('stWhatsapp').value),
+          phoneLandline: document.getElementById('stLandline').value,
+          instagram: document.getElementById('stInstagram').value,
+          city: document.getElementById('stCity').value,
+          address: document.getElementById('stAddress').value,
+          statusMode: document.getElementById('stStatus').value,
+          prepTimeMode: document.getElementById('stPrepMode').value,
+          manualPrepMinutes: Number(document.getElementById('stManualPrep').value) || 20,
+          promoText: document.getElementById('stPromo').value,
+          hours,
+        });
+        await loadBootstrap(state.activeSlug);
+        renderStorePanel();
         showToast('Configurações da loja salvas!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'storeEditorForm') {
+      e.preventDefault();
+      try {
+        await API.createPlatformStore({
+          name: document.getElementById('nsName').value,
+          slug: document.getElementById('nsSlug').value,
+          city: document.getElementById('nsCity').value,
+          whatsapp: document.getElementById('nsWhatsapp').value,
+          plan: document.getElementById('nsPlan').value,
+          primaryColor: document.getElementById('nsColor').value,
+          ownerName: document.getElementById('nsOwnerName').value,
+          ownerEmail: document.getElementById('nsOwnerEmail').value,
+          ownerPassword: document.getElementById('nsOwnerPass').value,
+        });
+        closeEditor();
+        await Promise.all([loadPlatformData(), loadPublicStores()]);
+        showToast('Estabelecimento criado!');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'staffEditorForm') {
+      e.preventDefault();
+      try {
+        await API.createPlatformUser({
+          name: document.getElementById('suName').value,
+          email: document.getElementById('suEmail').value,
+          password: document.getElementById('suPass').value,
+          role: document.getElementById('suRole').value,
+          storeId: document.getElementById('suStore').value,
+        });
+        closeEditor();
+        await loadPlatformData();
+        showToast('Acesso criado!');
       } catch (err) {
         showToast(err.message);
       }
@@ -1726,20 +3206,18 @@
     state.hoursOpen = !state.hoursOpen;
     renderStoreHeader();
   });
-
   document.getElementById('spaceToggle').addEventListener('click', () => {
     state.spaceOpen = !state.spaceOpen;
     renderStoreHeader();
   });
-
   document.getElementById('openBagBtn').addEventListener('click', openBagDrawer);
-  document.getElementById('mobileBagBtn').addEventListener('click', openBagDrawer);
+  document.getElementById('floatingBagBar').addEventListener('click', openBagDrawer);
   document.getElementById('bagDrawerClose').addEventListener('click', closeBagDrawer);
   document.getElementById('accountBtn').addEventListener('click', () => {
     switchView(state.user ? 'profile' : 'auth');
   });
   document.getElementById('authCloseBtn').addEventListener('click', () => {
-    switchView(state.prevView || 'menu');
+    switchView(state.prevView === 'auth' ? 'menu' : state.prevView);
   });
   document.getElementById('itemModalClose').addEventListener('click', closeItemModal);
   document.getElementById('itemQtyDec').addEventListener('click', () => {
@@ -1752,7 +3230,10 @@
   });
   document.getElementById('itemAddBtn').addEventListener('click', addModalItemToBag);
   document.getElementById('confirmModalClose').addEventListener('click', closeConfirmModal);
+  document.getElementById('editOrderClose').addEventListener('click', closeEditOrderModal);
+  document.getElementById('editorModalClose').addEventListener('click', closeEditor);
 
+  // Desktop iPhone Preview
   const btnMobileView = document.getElementById('btnMobileView');
   const mobilePreview = document.getElementById('mobilePreview');
   const mobileFrame = document.getElementById('mobileFrame');
@@ -1761,11 +3242,7 @@
   const btnCloseMobileView = document.getElementById('btnCloseMobileView');
 
   let isInIframe = false;
-  try {
-    isInIframe = window.self !== window.top;
-  } catch {
-    isInIframe = true;
-  }
+  try { isInIframe = window.self !== window.top; } catch { isInIframe = true; }
 
   function closeMobilePreview() {
     if (!mobilePreview) return;
@@ -1781,9 +3258,7 @@
       mobilePreview.classList.remove('hidden');
       document.body.style.overflow = 'hidden';
     });
-    if (btnCloseMobileView) {
-      btnCloseMobileView.addEventListener('click', closeMobilePreview);
-    }
+    btnCloseMobileView?.addEventListener('click', closeMobilePreview);
     mobilePreview.addEventListener('click', (e) => {
       if (e.target === mobilePreview) closeMobilePreview();
     });
@@ -1792,9 +3267,7 @@
         const w = Number(btn.dataset.previewW) || 390;
         if (mobileDeviceFrame) mobileDeviceFrame.style.width = `${w}px`;
         if (mobilePreviewWidthLabel) mobilePreviewWidthLabel.textContent = `${w}px`;
-        document.querySelectorAll('[data-preview-w]').forEach((other) => {
-          other.classList.toggle('active', other === btn);
-        });
+        document.querySelectorAll('[data-preview-w]').forEach((o) => o.classList.toggle('active', o === btn));
       });
     });
   }
@@ -1804,23 +3277,25 @@
       closeItemModal();
       closeBagDrawer();
       closeConfirmModal();
+      closeEditOrderModal();
+      closeEditor();
       closeMobilePreview();
     }
   });
 
-  // Scroll-spy active category pill
+  // Scroll spy
   const toolbar = document.getElementById('menuToolbar');
   let scrollTick = false;
   window.addEventListener(
     'scroll',
     () => {
-      if (state.view !== 'menu' || state.searchQuery.trim()) return;
-      if (scrollTick) return;
+      if (state.view !== 'menu' || state.searchQuery.trim() || scrollTick) return;
       scrollTick = true;
       requestAnimationFrame(() => {
-        toolbar.classList.toggle('scrolled', window.scrollY > 220);
-        let current = CATEGORIES[0].id;
-        for (const cat of CATEGORIES) {
+        toolbar.classList.toggle('scrolled', window.scrollY > 200);
+        const visibleCats = state.categories.filter((c) => c.active !== false);
+        let current = visibleCats[0]?.id || 'destaques';
+        for (const cat of visibleCats) {
           const sec = document.getElementById('sec-' + cat.id);
           if (!sec) continue;
           if (sec.getBoundingClientRect().top <= 130) current = cat.id;
@@ -1836,14 +3311,25 @@
     { passive: true }
   );
 
-  // Initial render + detect backend mode (Node.js API vs GitHub Pages static)
+  // Bootstrap
   renderStoreHeader();
   renderCategoryPills();
   renderMenuSections();
   renderBadges();
+
   (async function bootstrap() {
-    await detectBackendMode();
-    await loadConfig();
-    await loadOrders();
+    await API.detectMode();
+    try {
+      const me = await API.getMe();
+      state.user = me.user || null;
+      state.userStoreSlug = me.storeSlug || null;
+    } catch {
+      state.user = null;
+    }
+    await loadPublicStores();
+    await loadBootstrap(state.activeSlug);
+    if (state.user) {
+      await Promise.all([loadOrders(), loadChatData()]);
+    }
   })();
 })();

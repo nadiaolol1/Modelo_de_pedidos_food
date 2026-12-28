@@ -18,7 +18,8 @@ Desktop.ini
 *.tmp
 *.bak
 .env
-.env.local
+.env.*
+!.env.example
 
 # Dependências (caso sejam adicionadas futuramente)
 node_modules/
