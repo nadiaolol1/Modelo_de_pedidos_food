@@ -1,84 +1,48 @@
-# Lu Burguers — Sistema de Pedidos (`food01`)
+# Lu Burguers — Plataforma de Pedidos
 
-Sistema completo de pedidos da hamburgueria **Lu Burguers**, com cardápio digital interativo, painel de pedidos recebidos, backend em **Node.js** sem dependências externas e confirmação de pedidos via **WhatsApp**.
+Plataforma multi-estabelecimento de pedidos da **Lu Burguers** com arquitetura **BFF (Backend-for-Frontend)** segura, suporte a **Supabase PostgreSQL** (`@supabase/supabase-js` + `@supabase/ssr`) com fallback local em **SQLite** (`node:sqlite`), hierarquia de **3 tipos de usuários** (`platform_admin`, `store_owner`, `customer`), chat cliente ↔ loja, frete por região, upload validado de fotos e confirmação via **WhatsApp**.
+
+## Arquitetura de Segurança (Exposição Zero)
+
+- **Zero chaves ou URLs no frontend:** o navegador conversa exclusivamente com rotas relativas no mesmo domínio (`api/...`), sem receber URLs de API externa, chaves do Supabase ou detalhes internos do banco.
+- **Cookies `HttpOnly` + `SameSite=Strict` + HMAC-SHA256:** sessões assinadas criptograficamente e armazenadas no banco apenas como hash SHA-256 (`token_hash`).
+- **Proteção CSRF:** métodos mutáveis autenticados por cookie exigem `X-Requested-With: XMLHttpRequest` e validação de `Origin`/`Referer`.
+- **Supabase com Row-Level Security (RLS) estrito:** todas as 13 tabelas possuem `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` e `REVOKE ALL FROM anon, authenticated, PUBLIC`.
+- **Headers OWASP + CSP + Rate Limiting:** `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`, `COOP`/`CORP`, CORS restrito e *sliding-window rate limiter* com HTTP `429`.
+
+## Configuração do Supabase (Backend-for-Frontend)
+
+1. Instale as dependências:
+   ```bash
+   npm install
+   ```
+2. Copie `.env.example` para `.env.local` (ignorado pelo Git) e preencha:
+   - `SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL`
+   - `SUPABASE_PUBLISHABLE_KEY` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - `SUPABASE_SECRET_KEY` (chave secreta do servidor — **nunca** envie para o repositório ou frontend)
+   - `SESSION_SECRET`, `PLATFORM_ADMIN_PASSWORD` e `DEFAULT_STORE_PASSWORD`
+3. No **SQL Editor** do painel Supabase, execute na ordem:
+   - `supabase/migrations/001_initial_schema.sql`
+   - `supabase/migrations/002_seed_lu_burguers.sql`
+
+> Enquanto `SUPABASE_SECRET_KEY` ou o schema remoto não estiverem configurados (com `DB_ENGINE=auto`), o servidor funciona localmente com SQLite (`data/platform.db`, ignorado pelo Git).
+
+## Como Rodar e Testar
+
+```bash
+# Iniciar servidor
+npm start
+
+# Executar suíte funcional + auditoria de segurança OWASP
+npm test
+```
+
+Acesse **http://127.0.0.1:8080** no navegador.
 
 ## Acesso Online (GitHub Pages)
 
-O projeto funciona **100% online no GitHub Pages** (sem servidor externo) em:
+O repositório mantém compatibilidade com o modo estático do GitHub Pages para clientes (`https://nadiaolol1.github.io/Modelo_de_pedidos_food/`): cardápio, sacola, cálculo regional de frete e envio direto para o WhatsApp funcionam normalmente, enquanto o painel administrativo autenticado opera exclusivamente quando conectado ao servidor BFF.
 
-`https://nadiaolol1.github.io/Modelo_de_pedidos_food/`
+## Fluxo de Colaboração
 
-No modo online, o site detecta automaticamente que está no GitHub Pages, envia os pedidos prontos direto para o WhatsApp da **Lu Burguers** (`(12) 99111-7359`) e salva os pedidos feitos no próprio dispositivo em **Meus Pedidos / Painel da Loja**. Toda atualização enviada para a branch `main` publica automaticamente em ~1 minuto.
-
-### Como ativar uma única vez (para a administradora `nadiaolol1`)
-
-1. Abra `https://github.com/nadiaolol1/Modelo_de_pedidos_food/settings/pages`
-2. Em **Source**, escolha **Deploy from a branch**
-3. Em **Branch**, selecione **`main`** e pasta **`/ (root)`**, e clique em **Save**
-
-## Como Rodar Localmente (com Servidor Node.js)
-
-Quando quiser usar a API local centralizada (`data/orders.json` + painel compartilhado na rede local), é necessário ter o **Node.js** instalado (sem `npm install`):
-
-```bash
-npm start
-# ou: node server.js
-```
-
-Depois acesse **http://127.0.0.1:8080** no navegador.
-
-> **Configurar o WhatsApp da loja:** abra **Pedidos → Painel da Loja → Configurar loja / WhatsApp** e informe o número com DDD, taxa de entrega, horários e endereço.
-
-## Funcionalidades Principais
-
-- **Cardápio visual completo** usando todas as imagens reais em `img/` (incluindo recortes de `img/sprite.jpg`), busca instantânea, categorias fixas em pílulas e card flutuante da loja com seletor de entrega/retirada e horários.
-- **Personalização e Sacola:** modal para escolher adicionais (queijo, bacon, ovo, carne, maionese, sem cebola/tomate), observações, quantidade e gaveta de checkout com Entrega ou Retirada, Pix/Cartão/Dinheiro (com troco) e cálculo automático no servidor.
-- **Acesso rápido por celular (`+55`):** tela **Entrar** para salvar nome, WhatsApp e endereço padrão e acompanhar pedidos anteriores em **Meus Pedidos**.
-- **Painel da Loja + WhatsApp (`wa.me`):** recebe pedidos salvos localmente em `data/orders.json` (ignorado pelo Git), exibe as fotos de cada item pedido, KPIs, atualização de status e botão de 1 clique para enviar a confirmação humanizada (com emotes) no WhatsApp do cliente.
-- **Botão Ver Mobile (desktop):** prévia interativa em moldura de celular (`390px` / `360px`) direto na barra lateral esquerda.
-
-## Estrutura do Projeto
-
-```text
-food01/
-├── .github/
-│   ├── PULL_REQUEST_TEMPLATE.md  # Checklist padrão para Pull Requests
-│   └── workflows/                # Workflows do GitHub Actions
-├── img/                          # Imagens do cardápio, logo e espaço físico
-│   ├── burger_solo.png
-│   ├── contra.jpg
-│   ├── fritas.jpg
-│   ├── geladeiras.jpg
-│   ├── hero.jpg
-│   ├── hotdog.jpg
-│   ├── logo_hd.png
-│   ├── salao.jpg
-│   ├── sprite.jpg
-│   ├── trailer.jpg
-│   ├── xbacon.jpg
-│   └── xcontra.jpg
-├── .editorconfig                 # Padrão de formatação entre editores
-├── .gitattributes                # Normalização de quebras de linha (LF) e binários
-├── .gitignore                    # Ignora arquivos temporários e data/
-├── .nojekyll                     # Publicação direta no GitHub Pages sem Jekyll
-├── CHANGELOG.md                  # Histórico de alterações do projeto
-├── CONTRIBUTING.md               # Guia de colaboração em dupla (GitHub Flow)
-├── README.md
-├── app.js                        # Interface dinâmica, sacola, checkout e painel
-├── index.html                    # Estrutura principal da aplicação
-├── menu-data.js                  # Catálogo compartilhado (40 itens + adicionais + config)
-├── package.json                  # Script npm start
-├── server.js                     # Servidor HTTP Node.js e API REST (/api/config, /api/orders)
-└── styles.css                    # Visual claro responsivo com laranja da marca
-```
-
-## Como Atualizar o Projeto (Fluxo em Dupla)
-
-Para evitar conflitos e manter o histórico organizado, não enviamos commits direto para a branch `main`. O fluxo resumido é:
-
-1. **Atualize a `main`**: `git switch main && git pull origin main`
-2. **Crie uma branch para a tarefa**: `git switch -c feat/nome-curto`
-3. **Edite, confira e envie**: teste o sistema com `node server.js`, faça `git add`, `git commit -m "feat: ..."` e `git push -u origin feat/nome-curto`
-4. **Abra um Pull Request** para `main` no GitHub
-
-Veja o passo a passo completo, convenções de commit e dicas para evitar conflitos em [CONTRIBUTING.md](CONTRIBUTING.md). As mudanças relevantes são registradas em [CHANGELOG.md](CHANGELOG.md).
+Siga o guia em [CONTRIBUTING.md](CONTRIBUTING.md) (branches curtas + Pull Requests para `main`). Nunca faça commit de `.env.local`, `data/` ou chaves reais.

@@ -3,10 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f9f5ef">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Lu Burguers — Pedidos</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,40 +17,71 @@
     <!-- Desktop Fixed Left Sidebar -->
     <aside class="sidebar" aria-label="Navegação principal">
       <button type="button" class="sidebar-brand" data-nav="menu">
-        <span class="brand-mark"><img src="img/logo_hd.png" alt="Lu Burguers"></span>
+        <span class="brand-mark"><img id="sidebarBrandLogo" src="img/logo_hd.png" alt="Logo da loja"></span>
         <span class="sidebar-brand-name" id="sidebarBrandName">Lu Burguers</span>
       </button>
 
+      <div id="sidebarStoreSwitcher" class="sidebar-switcher hidden"></div>
+
       <nav class="sidebar-nav">
         <button type="button" class="nav-item active" data-nav="menu">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>
-            <path d="M9 21V12h6v9"/>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/>
           </svg>
           <span>Cardápio</span>
         </button>
 
         <button type="button" class="nav-item" data-nav="orders">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="5" y="3" width="14" height="18" rx="2"/>
-            <path d="M9 8h6M9 12h6M9 16h4"/>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="3" width="14" height="18" rx="3"/>
+            <path d="M9 8h6M9 12h6M9 16h3.5"/>
           </svg>
           <span>Pedidos</span>
           <span class="nav-badge hidden" id="sidebarOrdersBadge">0</span>
         </button>
 
+        <button type="button" class="nav-item" data-nav="chat">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a8 8 0 0 1-11.8 7L4 20.5 5.4 16A8 8 0 1 1 21 12z"/>
+          </svg>
+          <span>Mensagens</span>
+          <span class="nav-badge hidden" id="sidebarChatBadge">0</span>
+        </button>
+
         <button type="button" class="nav-item" data-nav="profile">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="8" r="4"/>
-            <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8.5" r="3.8"/>
+            <path d="M4.5 20c0-3.7 3.4-5.8 7.5-5.8s7.5 2.1 7.5 5.8"/>
           </svg>
           <span>Perfil</span>
         </button>
 
+        <div class="sidebar-divider hidden" id="sidebarStaffDivider"></div>
+
+        <button type="button" class="nav-item hidden" id="navStorePanel" data-nav="storePanel">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9l1.5-5h13L20 9"/>
+            <path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9"/>
+            <path d="M5 11.5V20h14v-8.5"/>
+          </svg>
+          <span>Painel da Loja</span>
+          <span class="nav-badge hidden" id="sidebarStoreBadge">0</span>
+        </button>
+
+        <button type="button" class="nav-item hidden" id="navPlatformPanel" data-nav="platformPanel">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7.5" height="7.5" rx="2"/>
+            <rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/>
+            <rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/>
+            <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>
+          </svg>
+          <span>Plataforma</span>
+        </button>
+
         <button type="button" class="nav-item mobile-view-btn" id="btnMobileView" aria-label="Visualizar versão mobile">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="7" y="2" width="10" height="20" rx="2.5"/>
-            <line x1="11" y1="18" x2="13" y2="18"/>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="7" y="2" width="10" height="20" rx="3"/>
+            <line x1="10.5" y1="18" x2="13.5" y2="18"/>
           </svg>
           <span>Ver Mobile</span>
         </button>
@@ -72,7 +106,7 @@
           </span>
           <span class="account-meta">
             <span class="account-title" id="accountTitle">Entrar</span>
-            <span class="account-sub" id="accountSub">Peça com a sua conta</span>
+            <span class="account-sub" id="accountSub">Cliente, loja ou gestão</span>
           </span>
         </button>
       </div>
@@ -80,9 +114,9 @@
 
     <!-- Main Dynamic Workspace -->
     <main class="main-content">
-      <!-- View 1: Cardápio -->
+      <!-- View 1: Cardápio (Clean iOS Aesthetic + Lu Burguers Palette) -->
       <section id="viewMenu" class="view-panel">
-        <div class="store-banner">
+        <div class="store-banner" id="storeBanner">
           <span class="banner-badge" id="bannerBadge">Desde 2001 · Pindamonhangaba</span>
         </div>
 
@@ -90,87 +124,74 @@
           <div class="store-card" id="storeCard">
             <div class="store-card-top">
               <div class="store-identity">
-                <span class="brand-mark brand-mark-lg"><img src="img/logo_hd.png" alt="Lu Burguers"></span>
+                <span class="brand-mark brand-mark-lg"><img id="storeLogoImg" src="img/logo_hd.png" alt="Logo da loja"></span>
                 <div class="store-title-group">
-                  <h1><span id="storeName">Lu Burguers</span></h1>
+                  <h1 id="storeName">Lu Burguers</h1>
                   <p class="store-subtitle" id="storeSubtitle">Lanches artesanais feitos na hora</p>
                 </div>
               </div>
-              <div class="store-card-pills">
-                <div class="rating-pill" id="storeRating">
-                  <span>★ 5,0</span>
-                  <span class="muted-count">(128)</span>
-                </div>
+              <div class="rating-pill" id="storeRating">
+                <span>★ 5,0</span>
+                <span class="muted-count">(128)</span>
               </div>
             </div>
 
             <div class="store-meta-row" id="storeMetaRow"></div>
 
             <div class="promo-bar hidden" id="storePromoBar">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/>
               </svg>
               <span id="storePromoText"></span>
             </div>
 
-            <!-- Static Single Store Address -->
-            <div class="address-box" id="addressBox">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/>
-                <circle cx="12" cy="10" r="2.5"/>
-              </svg>
-              <span class="address-text" id="storeAddressText">Pindamonhangaba - SP · Disk (12) 3642-3203</span>
-            </div>
-
-            <!-- Collapsible Status & Opening Hours Bar -->
-            <div class="status-box is-open" id="statusBox">
-              <button type="button" class="status-trigger" id="hoursToggle" aria-expanded="false">
-                <span class="status-trigger-left">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9"/>
-                    <path d="M12 7v5l3 2"/>
+            <!-- Grouped iOS-style info rows -->
+            <div class="ios-group store-info-group">
+              <div class="ios-row" id="addressBox">
+                <span class="ios-row-icon accent">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/>
+                    <circle cx="12" cy="10" r="2.4"/>
                   </svg>
-                  <span id="storeStatusText">Aberto agora</span>
                 </span>
-                <span class="status-link" id="hoursToggleLabel">Ver horários ⌄</span>
-              </button>
-              <div class="hours-list hidden" id="hoursList"></div>
-            </div>
+                <span class="ios-row-text" id="storeAddressText">Pindamonhangaba - SP · Disk (12) 3642-3203</span>
+              </div>
 
-            <!-- Collapsible Real Space Gallery -->
-            <div class="space-box" id="spaceBox">
-              <button type="button" class="space-toggle" id="spaceToggle" aria-expanded="false">
-                <span class="space-toggle-left">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="5" width="18" height="14" rx="2"/>
-                    <circle cx="9" cy="10" r="1.6"/>
-                    <path d="M21 15l-5-4-4 3-3-2-6 5"/>
-                  </svg>
-                  <span>Conheça nosso espaço</span>
-                </span>
-                <span class="inline-action" id="spaceToggleLabel">Ver fotos ⌄</span>
-              </button>
-              <div class="space-body hidden" id="spaceBody">
-                <div class="space-gallery">
-                  <figure class="space-photo">
-                    <img loading="lazy" decoding="async" src="img/salao.jpg" alt="Salão interno da Lu Burguers com parede lousa e mesas de madeira">
-                    <figcaption>Salão interno</figcaption>
-                  </figure>
-                  <figure class="space-photo">
-                    <img loading="lazy" decoding="async" src="img/trailer.jpg" alt="Trailer Disk Lanches e área externa da Lu Burguers">
-                    <figcaption>Trailer & área externa</figcaption>
-                  </figure>
-                  <figure class="space-photo">
-                    <img loading="lazy" decoding="async" src="img/geladeiras.jpg" alt="Parede de tijolos e geladeiras de bebidas geladas">
-                    <figcaption>Bebidas geladas</figcaption>
-                  </figure>
+              <div class="ios-row-wrap">
+                <button type="button" class="ios-row ios-row-btn" id="hoursToggle" aria-expanded="false">
+                  <span class="ios-row-icon status-icon" id="statusIconWrap">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9"/>
+                      <path d="M12 7v5l3 2"/>
+                    </svg>
+                  </span>
+                  <span class="ios-row-text" id="storeStatusText">Aberto agora</span>
+                  <span class="ios-row-trailing" id="hoursToggleLabel">Horários</span>
+                </button>
+                <div class="hours-list hidden" id="hoursList"></div>
+              </div>
+
+              <div class="ios-row-wrap" id="spaceBox">
+                <button type="button" class="ios-row ios-row-btn" id="spaceToggle" aria-expanded="false">
+                  <span class="ios-row-icon accent">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+                      <circle cx="9" cy="10" r="1.5"/>
+                      <path d="M21 15l-5-4-4 3-3-2-6 5"/>
+                    </svg>
+                  </span>
+                  <span class="ios-row-text">Conheça nosso espaço</span>
+                  <span class="ios-row-trailing" id="spaceToggleLabel">Ver fotos</span>
+                </button>
+                <div class="space-body hidden" id="spaceBody">
+                  <div class="space-gallery" id="spaceGallery"></div>
+                  <div class="space-contacts" id="spaceContacts"></div>
                 </div>
-                <div class="space-contacts" id="spaceContacts"></div>
               </div>
             </div>
           </div>
 
-          <!-- Sticky Category Pills + Search -->
+          <!-- Sticky Frosted Category Pills + Search -->
           <div class="menu-toolbar" id="menuToolbar">
             <div class="toolbar-row">
               <div class="cat-pills" id="catPills" role="tablist" aria-label="Categorias"></div>
@@ -184,49 +205,95 @@
             </div>
           </div>
 
-          <!-- 2-Column Menu Sections -->
+          <!-- Menu Sections -->
           <div class="menu-sections" id="menuSections"></div>
 
-          <!-- Simple Store Footer -->
+          <!-- Footer -->
           <footer class="store-footer" id="storeFooter"></footer>
         </div>
       </section>
 
-      <!-- View 2: Pedidos (Meus Pedidos & Painel da Loja) -->
+      <!-- View 2: Meus Pedidos -->
       <section id="viewOrders" class="view-panel hidden">
-        <div class="content-wrap">
+        <div class="content-wrap page-wrap">
           <div class="page-header">
             <div>
-              <h1>Pedidos</h1>
-              <p>Acompanhe seus pedidos e confirme recebimentos pelo WhatsApp.</p>
+              <h1>Meus Pedidos</h1>
+              <p>Acompanhe o preparo, edite pedidos novos ou fale com a loja.</p>
             </div>
-            <div class="segmented" role="tablist">
-              <button type="button" class="seg-btn active" data-orders-tab="customer">Meus Pedidos</button>
-              <button type="button" class="seg-btn" data-orders-tab="store">
-                Painel da Loja
-                <span class="nav-badge hidden" id="storeNewCountBadge">0</span>
-              </button>
-            </div>
+            <div id="ordersHeaderAction"></div>
           </div>
-
-          <div id="ordersTabBody"></div>
+          <div id="ordersBody"></div>
         </div>
       </section>
 
-      <!-- View 3: Perfil -->
-      <section id="viewProfile" class="view-panel hidden">
-        <div class="content-wrap">
+      <!-- View 3: Mensagens (Cliente <-> Loja estilo iOS Messages) -->
+      <section id="viewChat" class="view-panel hidden">
+        <div class="content-wrap page-wrap">
           <div class="page-header">
             <div>
-              <h1>Seu Perfil</h1>
-              <p>Seus dados ficam salvos para agilizar os próximos pedidos.</p>
+              <h1>Mensagens</h1>
+              <p id="chatPageSubtitle">Tire dúvidas ou combine detalhes direto com a loja.</p>
+            </div>
+          </div>
+          <div id="chatBody"></div>
+        </div>
+      </section>
+
+      <!-- View 4: Perfil -->
+      <section id="viewProfile" class="view-panel hidden">
+        <div class="content-wrap page-wrap">
+          <div class="page-header">
+            <div>
+              <h1>Perfil</h1>
+              <p>Gerencie seus dados pessoais e preferências de entrega.</p>
             </div>
           </div>
           <div id="profileBody"></div>
         </div>
       </section>
 
-      <!-- View 4: Entrar (Screenshot 3 Exact Clean Centered Screen) -->
+      <!-- View 5: Painel da Loja (store_owner / platform_admin) -->
+      <section id="viewStorePanel" class="view-panel hidden">
+        <div class="content-wrap page-wrap">
+          <div class="page-header">
+            <div>
+              <h1 id="storePanelTitle">Painel da Loja</h1>
+              <p id="storePanelSubtitle">Gerencie pedidos, cardápio, regiões de frete, mensagens e fotos.</p>
+            </div>
+            <div id="storePanelContextBadge"></div>
+          </div>
+          <div class="ios-segmented scroll-x" id="storePanelTabs" role="tablist">
+            <button type="button" class="ios-seg-btn active" data-store-tab="orders">Pedidos</button>
+            <button type="button" class="ios-seg-btn" data-store-tab="catalog">Cardápio</button>
+            <button type="button" class="ios-seg-btn" data-store-tab="zones">Frete</button>
+            <button type="button" class="ios-seg-btn" data-store-tab="messages">Mensagens <span class="seg-dot hidden" id="storeChatDot">0</span></button>
+            <button type="button" class="ios-seg-btn" data-store-tab="settings">Loja &amp; Fotos</button>
+          </div>
+          <div id="storePanelBody"></div>
+        </div>
+      </section>
+
+      <!-- View 6: Gestão da Plataforma (platform_admin) -->
+      <section id="viewPlatformPanel" class="view-panel hidden">
+        <div class="content-wrap page-wrap">
+          <div class="page-header">
+            <div>
+              <h1>Gestão da Plataforma</h1>
+              <p>Administre estabelecimentos, acessos e atividade global do sistema.</p>
+            </div>
+          </div>
+          <div class="ios-segmented scroll-x" id="platformPanelTabs" role="tablist">
+            <button type="button" class="ios-seg-btn active" data-platform-tab="overview">Visão Geral</button>
+            <button type="button" class="ios-seg-btn" data-platform-tab="stores">Estabelecimentos</button>
+            <button type="button" class="ios-seg-btn" data-platform-tab="users">Usuários</button>
+            <button type="button" class="ios-seg-btn" data-platform-tab="audit">Auditoria</button>
+          </div>
+          <div id="platformPanelBody"></div>
+        </div>
+      </section>
+
+      <!-- View 7: Entrar (Cliente | Loja / Gestão) -->
       <section id="viewAuth" class="view-panel hidden">
         <div class="auth-view">
           <button type="button" class="auth-close" id="authCloseBtn" aria-label="Fechar login">×</button>
@@ -236,43 +303,57 @@
     </main>
   </div>
 
-  <!-- Mobile Bottom Navigation -->
-  <nav class="mobile-nav" aria-label="Navegação mobile">
+  <!-- Mobile Floating Bag Pill (shows only when bag has items) -->
+  <button type="button" class="floating-bag hidden" id="floatingBagBar">
+    <span class="floating-bag-count" id="floatingBagCount">0</span>
+    <span class="floating-bag-label">Ver sacola</span>
+    <span class="floating-bag-total" id="floatingBagTotal">R$ 0,00</span>
+  </button>
+
+  <!-- Mobile iOS Translucent Tab Bar -->
+  <nav class="mobile-nav" id="mobileNav" aria-label="Navegação mobile">
     <button type="button" class="mob-item active" data-nav="menu">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>
-        <path d="M9 21V12h6v9"/>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/>
       </svg>
       <span>Cardápio</span>
     </button>
     <button type="button" class="mob-item" data-nav="orders">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="5" y="3" width="14" height="18" rx="2"/>
-        <path d="M9 8h6M9 12h6M9 16h4"/>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="3" width="14" height="18" rx="3"/>
+        <path d="M9 8h6M9 12h6M9 16h3.5"/>
       </svg>
       <span>Pedidos</span>
       <span class="mob-dot hidden" id="mobileOrdersBadge">0</span>
     </button>
+    <button type="button" class="mob-item" data-nav="chat">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12a8 8 0 0 1-11.8 7L4 20.5 5.4 16A8 8 0 1 1 21 12z"/>
+      </svg>
+      <span>Chat</span>
+      <span class="mob-dot hidden" id="mobileChatBadge">0</span>
+    </button>
+    <button type="button" class="mob-item hidden" id="mobNavPanel" data-nav="storePanel">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 9l1.5-5h13L20 9"/>
+        <path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9"/>
+        <path d="M5 11.5V20h14v-8.5"/>
+      </svg>
+      <span id="mobNavPanelLabel">Loja</span>
+    </button>
     <button type="button" class="mob-item" data-nav="profile">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="8" r="4"/>
-        <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="8.5" r="3.8"/>
+        <path d="M4.5 20c0-3.7 3.4-5.8 7.5-5.8s7.5 2.1 7.5 5.8"/>
       </svg>
       <span>Perfil</span>
     </button>
-    <button type="button" class="mob-item mob-bag" id="mobileBagBtn">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M6 7h12l1 13H5L6 7z"/>
-        <path d="M9 7a3 3 0 0 1 6 0"/>
-      </svg>
-      <span>Sacola</span>
-      <span class="mob-badge hidden" id="mobileBagCount">0</span>
-    </button>
   </nav>
 
-  <!-- Item Customization Modal -->
+  <!-- Item Customization Sheet -->
   <div class="overlay hidden" id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle">
     <div class="modal-card">
+      <div class="sheet-grabber" aria-hidden="true"></div>
       <button type="button" class="modal-close" id="itemModalClose" aria-label="Fechar">×</button>
       <div class="modal-scroll" id="itemModalBody"></div>
       <div class="modal-foot">
@@ -286,12 +367,13 @@
     </div>
   </div>
 
-  <!-- Sacola & Checkout Slide-Over Drawer -->
+  <!-- Sacola & Checkout Slide-Over / Sheet -->
   <div class="overlay drawer-overlay hidden" id="bagDrawer" role="dialog" aria-modal="true" aria-label="Sacola de pedidos">
     <div class="drawer-panel">
+      <div class="sheet-grabber" aria-hidden="true"></div>
       <div class="drawer-head">
         <h2>Sua Sacola</h2>
-        <button type="button" class="modal-close" style="position:static" id="bagDrawerClose" aria-label="Fechar sacola">×</button>
+        <button type="button" class="modal-close static" id="bagDrawerClose" aria-label="Fechar sacola">×</button>
       </div>
       <div class="drawer-body" id="bagDrawerBody"></div>
     </div>
@@ -300,22 +382,48 @@
   <!-- Order Confirmation Modal -->
   <div class="overlay hidden" id="confirmModal" role="dialog" aria-modal="true" aria-label="Pedido enviado">
     <div class="modal-card">
+      <div class="sheet-grabber" aria-hidden="true"></div>
       <button type="button" class="modal-close" id="confirmModalClose" aria-label="Fechar">×</button>
       <div class="modal-scroll" id="confirmModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Customer Order Edit Sheet -->
+  <div class="overlay hidden" id="editOrderModal" role="dialog" aria-modal="true" aria-label="Editar pedido">
+    <div class="modal-card modal-wide">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="drawer-head">
+        <h2 id="editOrderTitle">Editar pedido</h2>
+        <button type="button" class="modal-close static" id="editOrderClose" aria-label="Fechar">×</button>
+      </div>
+      <div class="modal-scroll" id="editOrderBody"></div>
+    </div>
+  </div>
+
+  <!-- Generic CRUD Editor Modal (Product, Zone, Store, Staff User) -->
+  <div class="overlay hidden" id="editorModal" role="dialog" aria-modal="true" aria-label="Editor">
+    <div class="modal-card modal-wide">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="drawer-head">
+        <h2 id="editorModalTitle">Editar</h2>
+        <button type="button" class="modal-close static" id="editorModalClose" aria-label="Fechar">×</button>
+      </div>
+      <div class="modal-scroll" id="editorModalBody"></div>
     </div>
   </div>
 
   <!-- Mobile Preview Overlay (Desktop only) -->
   <div class="mpreview hidden" id="mobilePreview" role="dialog" aria-modal="true" aria-label="Visualização Mobile">
     <div class="mpreview-bar">
-      <span class="mpreview-title">Visualização Mobile (<span id="mobilePreviewWidthLabel">390px</span>)</span>
+      <span class="mpreview-title">iPhone Preview (<span id="mobilePreviewWidthLabel">390px</span>)</span>
       <div class="mpreview-actions">
         <button type="button" class="mpreview-size active" data-preview-w="390">390px</button>
         <button type="button" class="mpreview-size" data-preview-w="360">360px</button>
-        <button type="button" class="btn-primary btn-sm" id="btnCloseMobileView">✕ Voltar para Desktop</button>
+        <button type="button" class="btn-primary btn-sm" id="btnCloseMobileView">Voltar</button>
       </div>
     </div>
     <div class="mpreview-device" id="mobileDeviceFrame">
+      <div class="mpreview-island" aria-hidden="true"></div>
       <iframe class="mpreview-frame" id="mobileFrame" title="Prévia Mobile Lu Burguers"></iframe>
     </div>
   </div>
@@ -323,6 +431,7 @@
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script src="menu-data.js"></script>
+  <script src="store-client.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

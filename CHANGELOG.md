@@ -6,7 +6,28 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+## [2.0.0] - 2026-12-27
+
 ### Adicionado
+
+- **Banco de dados relacional completo (SQLite + Supabase BFF):** 13 tabelas (`stores`, `store_photos`, `users`, `sessions`, `categories`, `products`, `addons`, `delivery_zones`, `orders`, `order_items`, `order_status_history`, `messages`, `audit_logs`) em `db.js` (`node:sqlite`, WAL, chaves estrangeiras e migração de `data/orders.json` legado) e integração server-side com `@supabase/supabase-js` e `@supabase/ssr` (`supabase-client.js`, `supabase-db.js`, `env.js`).
+- **Migrações SQL Supabase com RLS estrito (`supabase/migrations/`):** `001_initial_schema.sql` (`ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` em todas as 13 tabelas, `REVOKE ALL` para `anon`/`authenticated`/`PUBLIC` e bucket privado `store-media`) e `002_seed_lu_burguers.sql` (seed idempotente sem senhas hardcoded).
+- **Hierarquia de 3 níveis de acesso (RBAC):** **Gestão da Plataforma** (`platform_admin`), **Loja** (`store_owner`) e **Cliente** (`customer`), com isolamento multi-estabelecimento rigoroso.
+- **Gestão completa da loja e do cardápio:** 13 categorias (incluindo `Combos`) e 51 itens com ingredientes editáveis e tempo de preparo (com cálculo automático da média), pausar esgotados, upload de fotos validado por *magic bytes* (PNG/JPG/WEBP), gerenciamento de galeria do espaço e **frete + tempo extra por região de entrega**.
+- **Recursos para clientes:** remoção de ingredientes por toque, cálculo automático do frete regional, **edição de pedido** enquanto aguarda confirmação (`novo`), cancelamento pendente, linha do tempo visual e **chat bidirecional cliente ↔ loja**.
+- **Endurecimento de segurança OWASP (`security.js`):** cookies `HttpOnly; SameSite=Strict`, tokens assinados com **HMAC-SHA256** (armazenados como hash SHA-256 no banco), proteção **CSRF**, *sliding-window rate limiter* (`HTTP 429`), CORS restrito, `Content-Security-Policy` e headers OWASP completos, proteção contra *prototype pollution*, limites de entrada, mascaramento de logs e exposição zero de APIs/chaves/engine no frontend.
+- **Suítes de testes automatizados (`npm test`):** `tests/platform.test.js` (funcional e RBAC) e `tests/security.test.js` (auditoria OWASP e exposição zero).
+- Arquivos de higiene de segredos: `.dockerignore` e `.env.example` (apenas placeholders seguros).
+
+### Alterado
+
+- **Interface refinada com estética iOS (iPhone) preservando a paleta Lu Burguers:** tab bar inferior translúcida, barra flutuante de sacola, sheets inferiores com alça, switches iOS, segmented controls, fade suave na barra de categorias desktop, contraste escuro na prévia da logo e chat estilo Messages com padding corrigido.
+- `/api/health` agora retorna exclusivamente `{ "ok": true }`; removidos badges de infraestrutura, dicas de credenciais e qualquer fallback de senha fraca.
+- `.gitignore` atualizado para ignorar `.env.*` (mantendo `!.env.example`).
+- `store-client.js` atualizado para usar exclusivamente cookies `same-origin` + `X-Requested-With` no modo API e manter o modo estático do GitHub Pages seguro para clientes sem embutir credenciais administrativas.
+- `README.md` atualizado com instruções de arquitetura BFF e configuração segura do Supabase.
+
+### Adicionado (versões anteriores)
 
 - Compatibilidade completa com hospedagem no **GitHub Pages** (`.nojekyll`, detecção automática de modo estático em `*.github.io` / `?mode=static` com envio direto ao WhatsApp da loja e fallback em `localStorage`, além de aviso discreto no **Painel da Loja**).
 - Lógica compartilhada de cálculo de pedidos e mensagens humanizadas do WhatsApp centralizada em `menu-data.js` (reutilizada tanto por `server.js` quanto pelo navegador).
