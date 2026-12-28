@@ -211,6 +211,10 @@ function createServerFromRepo(repo, options = {}) {
   const uploadsDir = options.uploadsDir || DEFAULT_UPLOADS_DIR;
   const allowedOrigins = options.allowedOrigins || parseAllowedOrigins();
   const rateLimitDisabled = Boolean(options.rateLimitDisabled);
+  const demoEnabled =
+    options.demoEnabled !== undefined
+      ? Boolean(options.demoEnabled)
+      : process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_MODE === 'true';
 
   const authLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
   const writeLimiter = createRateLimiter({ windowMs: 60_000, max: 45 });
@@ -409,11 +413,48 @@ function createServerFromRepo(repo, options = {}) {
         }
       }
 
+      if (pathname === '/api/auth/demo' && method === 'POST') {
+        if (!demoEnabled) {
+          return sendJson(res, 403, { error: 'Modo teste desativado em produção.' });
+        }
+        if (!enforceRate(res, authLimiter, `demo_auth:${ip}`)) return;
+        if (!isCsrfSafe(req, true, allowedOrigins)) {
+          return sendJson(res, 403, { error: 'Requisição bloqueada por proteção CSRF.' });
+        }
+        const body = await readBody(req);
+        const role = assertBoundedString(body.role, 'perfil', { min: 1, max: 30 });
+        if (role !== 'customer' && role !== 'store_owner') {
+          return sendJson(res, 403, { error: 'Perfil não permitido no modo teste.' });
+        }
+        const storeSlug = body.storeSlug
+          ? assertSafePathParam(assertBoundedString(body.storeSlug, 'slug', { min: 1, max: 60 }), 'slug')
+          : 'lu-burguers';
+        const prevCtx = await getAuthContext(req);
+        try {
+          const result = await repo.createDemoSessionForRole(role, storeSlug);
+          if (prevCtx.token) {
+            await repo.deleteSession(prevCtx.token);
+          }
+          return sendJson(
+            res,
+            200,
+            { user: result.user, storeSlug: result.storeSlug },
+            { 'Set-Cookie': buildSessionCookie(result.token, { secure: secureCookie }) }
+          );
+        } catch (err) {
+          return mapStoreError(res, err);
+        }
+      }
+
       if (pathname === '/api/auth/me' && method === 'GET') {
         const ctx = await getAuthContext(req);
-        if (!ctx.user) return sendJson(res, 200, { user: null, storeSlug: null });
+        if (!ctx.user) return sendJson(res, 200, { user: null, storeSlug: null, demoEnabled });
         const store = ctx.user.storeId ? await repo.getStoreById(ctx.user.storeId) : null;
-        return sendJson(res, 200, { user: ctx.user, storeSlug: store ? store.slug : null });
+        return sendJson(res, 200, {
+          user: ctx.user,
+          storeSlug: store ? store.slug : null,
+          demoEnabled,
+        });
       }
 
       if (pathname === '/api/auth/profile' && method === 'PUT') {

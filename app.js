@@ -40,6 +40,7 @@
     photos: [...M.DEFAULT_STORE_PHOTOS],
     user: null,
     userStoreSlug: null,
+    demoEnabled: false,
     orders: [],
     chatThreads: [],
     chatMessages: [],
@@ -444,6 +445,14 @@
     document.getElementById('sidebarStaffDivider')?.classList.toggle('hidden', !showStore && !showPlatform);
     document.getElementById('navStorePanel')?.classList.toggle('hidden', !showStore);
     document.getElementById('navPlatformPanel')?.classList.toggle('hidden', !showPlatform);
+
+    const demoBox = document.getElementById('sidebarDemoBox');
+    if (demoBox) {
+      demoBox.classList.toggle('hidden', !state.demoEnabled);
+      demoBox.querySelectorAll('[data-demo-role]').forEach((btn) => {
+        btn.classList.toggle('active', state.user?.role === btn.dataset.demoRole);
+      });
+    }
 
     const mobPanel = document.getElementById('mobNavPanel');
     const mobPanelLabel = document.getElementById('mobNavPanelLabel');
@@ -1548,6 +1557,20 @@
     if (sc) sc.scrollTop = sc.scrollHeight;
   }
 
+  function renderDemoProfileCard() {
+    if (!state.demoEnabled) return '';
+    return `
+      <div class="demo-switch-card">
+        <h3>Modo teste</h3>
+        <p>Alterne com um toque entre a visão de cliente e o painel da loja.</p>
+        <div class="ios-segmented full" style="margin:0">
+          <button type="button" class="ios-seg-btn ${state.user?.role === 'customer' ? 'active' : ''}" data-demo-role="customer">Usar como Usuário</button>
+          <button type="button" class="ios-seg-btn ${state.user?.role === 'store_owner' ? 'active' : ''}" data-demo-role="store_owner">Usar como Loja</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderProfileView() {
     const el = document.getElementById('profileBody');
     if (!state.user) {
@@ -1560,6 +1583,7 @@
             <button type="button" class="btn-secondary" id="profileGoStaffAuth">Acesso Loja / Gestão</button>
           </div>
         </div>
+        ${renderDemoProfileCard()}
       `;
       return;
     }
@@ -1617,6 +1641,7 @@
           <button type="button" class="btn-danger-soft" id="logoutBtn">Sair</button>
         </div>
       </form>
+      ${renderDemoProfileCard()}
     `;
   }
 
@@ -2255,6 +2280,19 @@
     );
   }
 
+  function renderAuthDemoBox() {
+    if (!state.demoEnabled) return '';
+    return `
+      <div class="auth-demo-box">
+        <span class="auth-demo-label">Testar rapidamente</span>
+        <div class="ios-segmented full" style="margin:0">
+          <button type="button" class="ios-seg-btn" data-demo-role="customer">Usar como Usuário</button>
+          <button type="button" class="ios-seg-btn" data-demo-role="store_owner">Usar como Loja</button>
+        </div>
+      </div>
+    `;
+  }
+
   /* Auth View */
   function renderAuthView() {
     const box = document.getElementById('authBox');
@@ -2279,6 +2317,7 @@
           <div class="field"><label for="staffPassInput">Senha</label><input type="password" id="staffPassInput" required placeholder="Sua senha" autocomplete="current-password"></div>
           <button type="submit" class="btn-primary btn-block">Entrar</button>
         </form>
+        ${renderAuthDemoBox()}
       `;
       return;
     }
@@ -2305,6 +2344,7 @@
           </div>
           <button type="submit" class="btn-primary btn-block" id="authContinueBtn" ${validPhone ? '' : 'disabled'}>Continuar</button>
         </form>
+        ${renderAuthDemoBox()}
       `;
       return;
     }
@@ -2728,6 +2768,34 @@
       state.authStep = 'phone';
       return renderAuthView();
     }
+    const demoBtn = e.target.closest('[data-demo-role]');
+    if (demoBtn) {
+      const role = demoBtn.dataset.demoRole;
+      try {
+        const res = await API.enterDemoRole(role, state.activeSlug);
+        state.user = res.user;
+        state.userStoreSlug = res.storeSlug || state.activeSlug;
+        state.activeChatPhone = '';
+        state.activeChatName = '';
+        if (res.storeSlug && res.storeSlug !== state.activeSlug) {
+          await loadBootstrap(res.storeSlug);
+        }
+        await Promise.all([loadOrders(), loadChatData()]);
+        renderBadges();
+        if (role === 'store_owner') {
+          state.storeTab = 'orders';
+          showToast('Modo teste: utilizando como Loja');
+          switchView('storePanel');
+        } else {
+          showToast('Modo teste: utilizando como Usuário');
+          switchView('menu');
+        }
+      } catch (err) {
+        showToast(err.message || 'Não foi possível ativar o modo teste.');
+      }
+      return;
+    }
+
     if (e.target.id === 'logoutBtn') {
       await API.logout();
       state.user = null;
@@ -3323,8 +3391,10 @@
       const me = await API.getMe();
       state.user = me.user || null;
       state.userStoreSlug = me.storeSlug || null;
+      state.demoEnabled = Boolean(me.demoEnabled);
     } catch {
       state.user = null;
+      state.demoEnabled = false;
     }
     await loadPublicStores();
     await loadBootstrap(state.activeSlug);

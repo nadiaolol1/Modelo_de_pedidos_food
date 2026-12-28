@@ -491,4 +491,40 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     assert.equal(M.isSafeImageUrl('img/salao.jpg'), true);
     assert.equal(M.isSafeImageUrl('uploads/img_123.png'), true);
   });
+
+  await t.test('8. Alternância de teste entre Usuário (cliente) e Loja', async () => {
+    const asUser = await jsonReq(baseUrl, 'POST', '/api/auth/demo', {
+      body: { role: 'customer', storeSlug: 'lu-burguers' },
+    });
+    assert.equal(asUser.status, 200);
+    assert.equal(asUser.json.user.role, 'customer');
+    const userCookie = asUser.cookie;
+    assert.ok(userCookie);
+
+    const meUser = await jsonReq(baseUrl, 'GET', '/api/auth/me', { cookie: userCookie });
+    assert.equal(meUser.status, 200);
+    assert.equal(meUser.json.user.role, 'customer');
+    assert.equal(meUser.json.demoEnabled, true);
+
+    // Switch to store_owner passing previous cookie so old session gets revoked
+    const asStore = await jsonReq(baseUrl, 'POST', '/api/auth/demo', {
+      cookie: userCookie,
+      body: { role: 'store_owner', storeSlug: 'lu-burguers' },
+    });
+    assert.equal(asStore.status, 200);
+    assert.equal(asStore.json.user.role, 'store_owner');
+    const storeCookie = asStore.cookie;
+    assert.ok(storeCookie);
+
+    // Old customer cookie must be revoked
+    const oldMe = await jsonReq(baseUrl, 'GET', '/api/auth/me', { cookie: userCookie });
+    assert.equal(oldMe.json.user, null);
+
+    // New store_owner session can access store orders
+    const orders = await jsonReq(baseUrl, 'GET', '/api/stores/lu-burguers/orders', {
+      cookie: storeCookie,
+    });
+    assert.equal(orders.status, 200);
+    assert.ok(Array.isArray(orders.json));
+  });
 });

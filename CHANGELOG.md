@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Modo teste com 1 toque (`Usar como Usuário` / `Usar como Loja`):** alternância rápida na barra lateral desktop, em **Perfil** e na tela **Entrar**, protegida via `POST /api/auth/demo` (cookie `HttpOnly; SameSite=Strict`, rotação/revogação da sessão anterior, proteção CSRF, rate limit, bloqueio `403` para `platform_admin` e desativação automática em produção). No GitHub Pages (`?mode=static`), permite testar o **Painel da Loja** em sandbox local no próprio dispositivo sem senhas embutidas.
+
 ## [2.0.0] - 2026-12-27
 
 ### Adicionado

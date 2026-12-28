@@ -780,6 +780,38 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
     verifyPassword,
     authenticateStaff,
     upsertCustomerAndLogin,
+    async createDemoSessionForRole(role, storeSlug = 'lu-burguers') {
+      if (role !== 'customer' && role !== 'store_owner') {
+        throw Object.assign(new Error('Perfil não permitido no modo teste.'), { status: 403 });
+      }
+      if (role === 'customer') {
+        const result = await upsertCustomerAndLogin({
+          phone: '12999990001',
+          name: 'Cliente Teste',
+          address: 'Rua Central, 100 — Centro',
+          zoneId: 'centro',
+        });
+        await logAudit({ storeId: null, actor: result.user, action: 'demo_login', details: { role: 'customer' } });
+        return { token: result.token, user: result.user, storeSlug: storeSlug || 'lu-burguers' };
+      }
+      const targetSlug = sanitizeText(storeSlug || 'lu-burguers', 60) || 'lu-burguers';
+      const store = (await getStoreBySlug(targetSlug)) || (await getStoreBySlug('lu-burguers'));
+      if (!store) throw Object.assign(new Error('Estabelecimento não encontrado.'), { status: 404 });
+      const { data: ownerRow } = await supabase
+        .from('users')
+        .select('*')
+        .eq('role', 'store_owner')
+        .eq('store_id', store.id)
+        .eq('active', true)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (!ownerRow) throw Object.assign(new Error('Nenhum usuário de loja ativo para teste.'), { status: 404 });
+      const user = mapUser(ownerRow);
+      const token = await createSession(ownerRow.id, 'store_owner');
+      await logAudit({ storeId: store.id, actor: user, action: 'demo_login', details: { role: 'store_owner', storeSlug: store.slug } });
+      return { token, user, storeSlug: store.slug };
+    },
     getSessionUser,
     deleteSession,
     updateUserProfile,
