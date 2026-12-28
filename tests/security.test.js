@@ -366,4 +366,58 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     assert.ok(src.includes('@supabase/ssr'));
     assert.equal(/[?&](apikey|key|token)=/i.test(src), false, 'Never pass API keys in URL query params');
   });
+
+  await t.test('test_demo_mode_hardened_and_disabled_in_prod', async () => {
+    // Reject platform_admin escalation
+    const esc = await rawReq(baseUrl, 'POST', '/api/auth/demo', {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: { role: 'platform_admin' },
+    });
+    assert.equal(esc.status, 403, 'Demo mode must block platform_admin');
+
+    // Reject missing CSRF header
+    const noCsrf = await rawReq(baseUrl, 'POST', '/api/auth/demo', {
+      body: { role: 'customer' },
+    });
+    assert.equal(noCsrf.status, 403, 'Demo mode must enforce CSRF header');
+
+    // Dev mode emits HttpOnly SameSite=Strict cookie with zero token/password leak
+    const okDemo = await rawReq(baseUrl, 'POST', '/api/auth/demo', {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: { role: 'store_owner', storeSlug: 'lu-burguers' },
+    });
+    assert.equal(okDemo.status, 200);
+    const sc = okDemo.headers.get('set-cookie') || '';
+    assert.ok(sc.includes('HttpOnly'));
+    assert.ok(sc.includes('SameSite=Strict'));
+    assert.equal(okDemo.json.token, undefined);
+    assert.equal(okDemo.json.user.role, 'store_owner');
+    assert.equal(okDemo.json.user.password_hash, undefined);
+
+    // Production server with demoEnabled: false blocks /api/auth/demo and exposes demoEnabled: false
+    const prodTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lu-prod-demo-'));
+    const prodApp = createApp({
+      dbPath: path.join(prodTmp, 'prod.db'),
+      uploadsDir: path.join(prodTmp, 'uploads'),
+      legacyOrdersPath: null,
+      sessionSecret: testSecret,
+      demoEnabled: false,
+    });
+    await new Promise((resolve) => prodApp.server.listen(0, '127.0.0.1', resolve));
+    const prodBase = `http://127.0.0.1:${prodApp.server.address().port}`;
+    try {
+      const me = await rawReq(prodBase, 'GET', '/api/auth/me');
+      assert.equal(me.status, 200);
+      assert.equal(me.json.demoEnabled, false);
+      const blocked = await rawReq(prodBase, 'POST', '/api/auth/demo', {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: { role: 'customer' },
+      });
+      assert.equal(blocked.status, 403);
+    } finally {
+      await new Promise((resolve) => prodApp.server.close(resolve));
+      prodApp.repo.close();
+      fs.rmSync(prodTmp, { recursive: true, force: true });
+    }
+  });
 });

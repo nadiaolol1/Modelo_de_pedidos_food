@@ -881,6 +881,51 @@ function createDatabase({ dbPath, legacyOrdersPath, sessionSecret } = {}) {
     return { token, user: mapUserRow(row) };
   }
 
+  function createDemoSessionForRole(role, storeSlug = 'lu-burguers') {
+    if (role !== 'customer' && role !== 'store_owner') {
+      throw Object.assign(new Error('Perfil não permitido no modo teste.'), { status: 403 });
+    }
+    if (role === 'customer') {
+      const result = upsertCustomerAndLogin({
+        phone: '12999990001',
+        name: 'Cliente Teste',
+        address: 'Rua Central, 100 — Centro',
+        zoneId: 'centro',
+      });
+      logAudit({
+        storeId: null,
+        actor: result.user,
+        action: 'demo_login',
+        details: { role: 'customer' },
+      });
+      return { token: result.token, user: result.user, storeSlug: storeSlug || 'lu-burguers' };
+    }
+    const targetSlug = sanitizeText(storeSlug || 'lu-burguers', 60) || 'lu-burguers';
+    const store = getStoreBySlug(targetSlug) || getStoreBySlug('lu-burguers');
+    if (!store) {
+      throw Object.assign(new Error('Estabelecimento não encontrado.'), { status: 404 });
+    }
+    const ownerRow = db
+      .prepare(
+        `SELECT * FROM users
+         WHERE role = 'store_owner' AND store_id = ? AND active = 1
+         ORDER BY created_at ASC LIMIT 1`
+      )
+      .get(store.id);
+    if (!ownerRow) {
+      throw Object.assign(new Error('Nenhum usuário de loja ativo para teste.'), { status: 404 });
+    }
+    const user = mapUserRow(ownerRow);
+    const token = createSession(ownerRow.id, 'store_owner');
+    logAudit({
+      storeId: store.id,
+      actor: user,
+      action: 'demo_login',
+      details: { role: 'store_owner', storeSlug: store.slug },
+    });
+    return { token, user, storeSlug: store.slug };
+  }
+
   function updateUserProfile(userId, patch) {
     const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     if (!row) throw new Error('Usuário não encontrado.');
@@ -2310,6 +2355,7 @@ function createDatabase({ dbPath, legacyOrdersPath, sessionSecret } = {}) {
     verifyPassword,
     authenticateStaff,
     upsertCustomerAndLogin,
+    createDemoSessionForRole,
     getSessionUser,
     deleteSession,
     updateUserProfile,

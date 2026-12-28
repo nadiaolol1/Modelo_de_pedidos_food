@@ -361,15 +361,79 @@
       return { user: stripSensitiveUser(user) };
     },
 
+    async enterDemoRole(role, storeSlug = 'lu-burguers') {
+      if (role !== 'customer' && role !== 'store_owner') {
+        throw new Error('Perfil não permitido no modo teste.');
+      }
+      if (mode === 'api') {
+        return apiFetch('api/auth/demo', {
+          method: 'POST',
+          body: JSON.stringify({ role, storeSlug }),
+        });
+      }
+      const db = loadStaticDb();
+      const targetStore = db.stores.find((s) => s.slug === storeSlug) || db.stores[0];
+      if (!targetStore) throw new Error('Estabelecimento não encontrado.');
+      const ts = nowIso();
+      if (role === 'customer') {
+        let user = db.users.find((u) => u.role === 'customer' && u.phone === '12999990001');
+        if (!user) {
+          user = {
+            id: uid('usr'),
+            role: 'customer',
+            storeId: null,
+            name: 'Cliente Teste',
+            email: null,
+            phone: '12999990001',
+            defaultAddress: 'Rua Central, 100 — Centro',
+            defaultZoneId: 'centro',
+            active: true,
+            createdAt: ts,
+            updatedAt: ts,
+          };
+          db.users.push(user);
+        }
+        const tok = uid('sess');
+        db.sessions[tok] = user.id;
+        saveStaticDb(db);
+        setStaticSessionId(tok);
+        return { user: stripSensitiveUser(user), storeSlug: targetStore.slug };
+      }
+      let owner = db.users.find(
+        (u) => u.role === 'store_owner' && u.storeId === targetStore.id
+      );
+      if (!owner) {
+        owner = {
+          id: uid('usr'),
+          role: 'store_owner',
+          storeId: targetStore.id,
+          name: `${targetStore.name} (Modo Teste)`,
+          email: null,
+          phone: targetStore.whatsapp || '',
+          defaultAddress: '',
+          defaultZoneId: '',
+          active: true,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        db.users.push(owner);
+      }
+      const tok = uid('sess');
+      db.sessions[tok] = owner.id;
+      saveStaticDb(db);
+      setStaticSessionId(tok);
+      return { user: stripSensitiveUser(owner), storeSlug: targetStore.slug };
+    },
+
     async getMe() {
       if (mode === 'api') {
         return apiFetch('api/auth/me');
       }
       const db = loadStaticDb();
       const user = staticGetAuthUser(db);
-      if (!user) return { user: null, storeSlug: null };
+      if (!user) return { user: null, storeSlug: null, demoEnabled: true };
       const store = user.storeId ? db.stores.find((s) => s.id === user.storeId) : null;
-      return { user, storeSlug: store ? store.slug : null };
+      return { user, storeSlug: store ? store.slug : null, demoEnabled: true };
     },
 
     async updateProfile(patch) {
