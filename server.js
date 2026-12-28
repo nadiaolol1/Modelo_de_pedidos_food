@@ -17,8 +17,19 @@ const {
   normalizeBrCep,
   formatBrCep,
   composeAddressFromCep,
+  resolveDeliveryZoneForAddress,
   sanitizeText,
 } = require('./menu-data.js');
+
+function toPublicZoneQuote(zone) {
+  if (!zone) return null;
+  return {
+    id: zone.id,
+    name: zone.name,
+    fee: Math.max(0, Number(zone.fee) || 0),
+    extraMinutes: Math.max(0, Number(zone.extraMinutes) || 0),
+  };
+}
 const {
   SESSION_COOKIE_NAME,
   getSecurityHeaders,
@@ -495,9 +506,29 @@ function createServerFromRepo(repo, options = {}) {
           return sendJson(res, 400, { error: 'CEP inválido. Informe 8 dígitos.' });
         }
         const cleanCep = normalizeBrCep(rawSeg);
+        const storeParam = urlObj.searchParams.get('store') || '';
+        const attachQuote = async (addrInfo) => {
+          if (!storeParam) return addrInfo;
+          let targetSlug;
+          try {
+            targetSlug = assertSafePathParam(
+              assertBoundedString(storeParam, 'loja', { min: 1, max: 60 }),
+              'slug'
+            );
+          } catch {
+            return addrInfo;
+          }
+          const st = await repo.getStoreBySlug(targetSlug);
+          if (!st) return { ...addrInfo, deliveryZone: null };
+          const zones = await repo.listStoreZones(st.id);
+          const matched = resolveDeliveryZoneForAddress(zones, addrInfo, {
+            allowFallback: true,
+          });
+          return { ...addrInfo, deliveryZone: toPublicZoneQuote(matched) };
+        };
         const cached = cepCache.get(cleanCep);
         if (cached && cached.expiresAt > Date.now()) {
-          return sendJson(res, 200, cached.value);
+          return sendJson(res, 200, await attachQuote(cached.value));
         }
         try {
           const info = await cepLookup(cleanCep);
@@ -523,7 +554,7 @@ function createServerFromRepo(repo, options = {}) {
             value: normalized,
             expiresAt: Date.now() + CEP_CACHE_TTL_MS,
           });
-          return sendJson(res, 200, normalized);
+          return sendJson(res, 200, await attachQuote(normalized));
         } catch (err) {
           console.error('[cep lookup error]', sanitizeForLog(err));
           return sendJson(res, 503, {
@@ -715,7 +746,41 @@ function createServerFromRepo(repo, options = {}) {
         if (method !== 'GET' && !enforceRate(res, writeLimiter, `write:${ip}`)) return;
 
         if (subPath === 'bootstrap' && method === 'GET') {
-          return sendJson(res, 200, await repo.getStoreBootstrap(slug));
+          const boot = await repo.getStoreBootstrap(slug);
+          const ctx = await getAuthContext(req);
+          const manager = isStoreManager(ctx.user, store);
+          const active = (boot.zones || []).filter((z) => z && z.active !== false);
+          boot.store.minDeliveryFee = active.length
+            ? Math.min(...active.map((z) => Math.max(0, Number(z.fee) || 0)))
+            : Math.max(0, Number(boot.store.deliveryFee) || 0);
+          if (!manager) {
+            boot.zones = [];
+          }
+          return sendJson(res, 200, boot);
+        }
+
+        if (subPath === 'delivery-quote' && method === 'POST') {
+          if (!enforceRate(res, cepLimiter, `cep:${ip}`)) return;
+          const body = await readBody(req);
+          const address =
+            body.address !== undefined
+              ? assertBoundedString(body.address, 'endereço', { min: 0, max: 220 })
+              : '';
+          const cep =
+            body.cep !== undefined
+              ? assertBoundedString(body.cep, 'cep', { min: 0, max: 15 })
+              : '';
+          const cepDigits = normalizeBrCep(cep);
+          if (address.length < 3 && cepDigits.length !== 8) {
+            return sendJson(res, 200, { deliveryZone: null });
+          }
+          const zones = await repo.listStoreZones(store.id);
+          const matched = resolveDeliveryZoneForAddress(
+            zones,
+            { address, cep: cepDigits },
+            { allowFallback: cepDigits.length === 8 || address.length >= 5 }
+          );
+          return sendJson(res, 200, { deliveryZone: toPublicZoneQuote(matched) });
         }
 
         if (subPath === 'config' && method === 'PUT') {

@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Alterado
+
+- **Regiões e valores de entrega exclusivos da loja (`menu-data.js`, `server.js`, `store-client.js`, `app.js`, `styles.css`):** clientes não veem mais a lista/seletor de outras regiões ou bairros na **Sacola**, em **Perfil** nem em **Editar pedido**. Apenas o **Painel da Loja** exibe e gerencia os valores por bairro; para o cliente, o frete é calculado automaticamente pelo CEP ou endereço (`GET /api/cep/:cep?store=...` e `POST /api/stores/:slug/delivery-quote`) e imposto no servidor durante a criação do pedido, incluindo reconhecimento por prefixo de CEP de Pindamonhangaba (`12400`–`12446`).
+
 ### Adicionado
 
 - **Busca de endereço por CEP (`menu-data.js`, `server.js`, `store-client.js`, `app.js`, `styles.css`):** consulta server-side pelo proxy BFF `GET /api/cep/:cep` (ViaCEP com fallback BrasilAPI, cache em memória de 24h, rate limit e validação estrita de 8 dígitos mantendo `connect-src 'self'` e zero URLs externas no navegador). Preenche automaticamente endereço e detecta a região de entrega (com atualização do frete) na **Sacola**, em **Perfil** e em **Editar pedido**, além de tabela offline de prefixos de Pindamonhangaba no modo estático (GitHub Pages).

@@ -860,13 +860,42 @@
     return out.slice(0, 220);
   }
 
-  function matchDeliveryZoneByAddress(zones, addrInfo) {
-    const list = Array.isArray(zones)
-      ? zones.filter((z) => z && z.active !== false)
-      : [];
-    const target = normalizeLookupText(addrInfo?.neighborhood);
-    if (!list.length || !target) return null;
+  const PINDA_CEP_PREFIX_MAP = {
+    '12400': 'Centro',
+    '12401': 'Santana',
+    '12402': 'Alto do Cardoso',
+    '12403': 'Boa Vista',
+    '12405': 'São Benedito',
+    '12410': 'Centro',
+    '12411': 'Crispim',
+    '12412': 'Cidade Nova',
+    '12414': 'Mombaça',
+    '12415': 'Castolira',
+    '12420': 'Bosque da Princesa',
+    '12421': 'Araretama',
+    '12422': 'Feital',
+    '12423': 'Araretama',
+    '12424': 'Cidade Nova',
+    '12425': 'Feital',
+    '12440': 'Moreira César',
+    '12441': 'Moreira César',
+    '12442': 'Vale das Acácias',
+    '12443': 'Moreira César',
+    '12444': 'Vale das Acácias',
+    '12445': 'Moreira César',
+    '12446': 'Moreira César',
+  };
 
+  const GENERIC_ZONE_TOKENS = new Set([
+    'outros',
+    'outros bairros',
+    'arredores',
+    'zona rural proxima',
+    'regiao central',
+  ]);
+
+  function matchZoneByToken(list, normalizedTarget) {
+    if (!normalizedTarget || normalizedTarget.length < 3) return null;
     for (const z of list) {
       const tokens = String(z.neighborhoods || '')
         .split(/[,;/]+/)
@@ -882,11 +911,98 @@
       );
       if (
         candidates.some(
-          (c) => c === target || target.includes(c) || c.includes(target)
+          (c) =>
+            c === normalizedTarget ||
+            normalizedTarget.includes(c) ||
+            c.includes(normalizedTarget)
         )
       ) {
         return z;
       }
+    }
+    return null;
+  }
+
+  function matchDeliveryZoneByAddress(zones, addrInfo) {
+    const list = Array.isArray(zones)
+      ? zones.filter((z) => z && z.active !== false)
+      : [];
+    if (!list.length || !addrInfo) return null;
+
+    const info =
+      typeof addrInfo === 'string' ? { address: addrInfo } : addrInfo;
+    const neighborhoodNorm = normalizeLookupText(info.neighborhood);
+    const addressStr = String(info.address || '');
+    const addressNorm = normalizeLookupText(addressStr);
+    const cityNorm = normalizeLookupText(info.city);
+
+    // a) Direct neighborhood match
+    if (neighborhoodNorm) {
+      const byHood = matchZoneByToken(list, neighborhoodNorm);
+      if (byHood) return byHood;
+    }
+
+    // b) CEP prefix fallback for Pindamonhangaba districts/sub-neighborhoods
+    let cepDigits = normalizeBrCep(info.cep);
+    if (cepDigits.length !== 8 && addressStr) {
+      const m = /\b(\d{5})-?(\d{3})\b/.exec(addressStr);
+      if (m) cepDigits = m[1] + m[2];
+    }
+    if (
+      cepDigits.length === 8 &&
+      (!cityNorm || cityNorm.includes('pindamonhangaba'))
+    ) {
+      const prefixHood = PINDA_CEP_PREFIX_MAP[cepDigits.slice(0, 5)];
+      if (prefixHood) {
+        const byPrefix = matchZoneByToken(list, normalizeLookupText(prefixHood));
+        if (byPrefix) return byPrefix;
+      }
+    }
+
+    // c) Longest specific neighborhood token inside free-form address
+    if (addressNorm) {
+      let bestZone = null;
+      let bestLen = 0;
+      for (const z of list) {
+        const tokens = String(z.neighborhoods || '')
+          .split(/[,;/]+/)
+          .map(normalizeLookupText)
+          .filter(Boolean);
+        const nameParts = String(z.name || '')
+          .split(/[/,;-]+/)
+          .map(normalizeLookupText)
+          .filter(Boolean);
+        for (const tok of [...tokens, ...nameParts]) {
+          if (tok.length < 3 || GENERIC_ZONE_TOKENS.has(tok)) continue;
+          const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`);
+          if (re.test(addressNorm) && tok.length > bestLen) {
+            bestLen = tok.length;
+            bestZone = z;
+          }
+        }
+      }
+      if (bestZone) return bestZone;
+    }
+
+    return null;
+  }
+
+  function resolveDeliveryZoneForAddress(zones, addrInfo, options = {}) {
+    const list = Array.isArray(zones)
+      ? zones.filter((z) => z && z.active !== false)
+      : [];
+    if (!list.length) return null;
+    const matched = matchDeliveryZoneByAddress(list, addrInfo);
+    if (matched) return matched;
+    if (options && options.allowFallback) {
+      return (
+        list.find(
+          (z) =>
+            z.id === 'arredores' ||
+            /\b(outros|arredores)\b/i.test(String(z.name || ''))
+        ) || null
+      );
     }
     return null;
   }
@@ -1283,15 +1399,32 @@
       const activeZones = zonesList.filter((z) => z && z.active !== false);
       const requestedZoneId = sanitizeText(input?.deliveryZoneId, 80);
       if (activeZones.length > 0) {
-        const matchedZone =
-          activeZones.find((z) => z.id === requestedZoneId) ||
-          (requestedZoneId ? null : activeZones[0]);
-        if (!matchedZone) {
-          throw badReq('Região de entrega inválida ou indisponível.');
+        const autoMatched = matchDeliveryZoneByAddress(activeZones, {
+          address,
+          cep: input?.cep,
+          neighborhood: input?.neighborhood,
+        });
+        let matchedZone = autoMatched;
+        if (!matchedZone && requestedZoneId) {
+          matchedZone = activeZones.find((z) => z.id === requestedZoneId) || null;
+          if (!matchedZone) {
+            throw badReq('Região de entrega inválida ou indisponível.');
+          }
         }
-        deliveryZoneId = matchedZone.id;
-        deliveryZoneName = matchedZone.name;
-        deliveryFee = Math.max(0, Number(matchedZone.fee) || 0);
+        if (!matchedZone) {
+          matchedZone = resolveDeliveryZoneForAddress(
+            activeZones,
+            { address, cep: input?.cep },
+            { allowFallback: true }
+          );
+        }
+        if (matchedZone) {
+          deliveryZoneId = matchedZone.id;
+          deliveryZoneName = matchedZone.name;
+          deliveryFee = Math.max(0, Number(matchedZone.fee) || 0);
+        } else {
+          deliveryFee = Math.max(0, Number(cfg.deliveryFee) || 0);
+        }
       } else {
         deliveryFee = Math.max(0, Number(cfg.deliveryFee) || 0);
       }
@@ -1447,7 +1580,9 @@
     normalizeBrCep,
     formatBrCep,
     composeAddressFromCep,
+    PINDA_CEP_PREFIX_MAP,
     matchDeliveryZoneByAddress,
+    resolveDeliveryZoneForAddress,
     sanitizeText,
     slugify,
     isSafeImageUrl,

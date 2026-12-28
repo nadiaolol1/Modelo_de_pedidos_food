@@ -159,6 +159,23 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     });
     assert.notEqual(apiRes.headers.get('access-control-allow-origin'), '*');
     assert.equal(apiRes.headers.get('access-control-allow-origin'), null);
+
+    // Public bootstrap must never expose store delivery zone pricing table
+    const pubBoot = await rawReq(baseUrl, 'GET', '/api/stores/lu-burguers/bootstrap');
+    assert.equal(pubBoot.status, 200);
+    assert.deepEqual(pubBoot.json.zones, []);
+
+    const custAuth = await rawReq(baseUrl, 'POST', '/api/auth/customer', {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: { phone: '12988887777', name: 'Cliente Seguranca' },
+    });
+    assert.equal(custAuth.status, 200);
+    const custCookie = (custAuth.headers.get('set-cookie') || '').split(';')[0];
+    const custBoot = await rawReq(baseUrl, 'GET', '/api/stores/lu-burguers/bootstrap', {
+      headers: { Cookie: custCookie },
+    });
+    assert.equal(custBoot.status, 200);
+    assert.deepEqual(custBoot.json.zones, []);
   });
 
   await t.test('test_hmac_anti_tampering_and_httponly_cookie', async () => {
