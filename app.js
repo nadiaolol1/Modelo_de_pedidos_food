@@ -78,10 +78,19 @@
     checkoutPayment: 'pix',
     checkoutName: '',
     checkoutPhone: '',
+    checkoutCep: '',
+    checkoutNumber: '',
+    checkoutCepInfo: null,
+    checkoutCepLoading: false,
+    checkoutCepError: '',
     checkoutAddress: '',
     checkoutChangeFor: '',
     checkoutError: '',
     checkoutSubmitting: false,
+    profileCep: '',
+    profileCepInfo: null,
+    profileCepLoading: false,
+    profileCepError: '',
     editingOrder: null,
     editorState: null,
     platformOverview: null,
@@ -938,6 +947,183 @@
   }
 
   /* Bag & Checkout */
+  function renderCepResultCard(info, zones, errText, loading) {
+    if (loading) {
+      return '<div class="cep-result-card"><span class="cep-result-hint">Buscando endereço pelo CEP...</span></div>';
+    }
+    if (errText) {
+      return `<div class="cep-error">${escapeHtml(errText)}</div>`;
+    }
+    if (!info) return '';
+    const cityState = [info.city, info.state].filter(Boolean).join(' - ');
+    const headline = [info.street, info.neighborhood].filter(Boolean).join(' · ');
+    const summaryLine = [headline, cityState].filter(Boolean).join(', ');
+    const matched = M.matchDeliveryZoneByAddress(zones, info);
+    return `
+      <div class="cep-result-card">
+        <span class="cep-result-line">📍 ${escapeHtml(summaryLine || info.formatted || info.cep)}</span>
+        ${!info.street ? '<span class="cep-result-hint">Complete o nome da rua e o número abaixo.</span>' : ''}
+        ${matched ? `<span class="cep-zone-badge">Região detectada: ${escapeHtml(matched.name)} · ${escapeHtml(M.formatBRL(matched.fee))}</span>` : ''}
+      </div>
+    `;
+  }
+
+  function syncCheckoutDraftFromDom() {
+    const n = document.getElementById('coName');
+    const p = document.getElementById('coPhone');
+    const c = document.getElementById('coCep');
+    const num = document.getElementById('coNumber');
+    const a = document.getElementById('coAddress');
+    const ch = document.getElementById('coChange');
+    if (n) state.checkoutName = n.value;
+    if (p) state.checkoutPhone = M.formatBrPhone(p.value);
+    if (c) state.checkoutCep = M.formatBrCep(c.value);
+    if (num) state.checkoutNumber = num.value;
+    if (a) state.checkoutAddress = a.value;
+    if (ch) state.checkoutChangeFor = ch.value;
+  }
+
+  async function lookupCepIntoCheckout(rawCep) {
+    syncCheckoutDraftFromDom();
+    const digits = M.normalizeBrCep(rawCep !== undefined ? rawCep : state.checkoutCep);
+    state.checkoutCep = M.formatBrCep(digits);
+    if (digits.length !== 8) {
+      state.checkoutCepInfo = null;
+      state.checkoutCepLoading = false;
+      state.checkoutCepError = 'Informe um CEP válido com 8 dígitos.';
+      renderBagDrawer();
+      return;
+    }
+    state.checkoutCepLoading = true;
+    state.checkoutCepError = '';
+    renderBagDrawer();
+    try {
+      const info = await API.lookupCep(digits);
+      if (M.normalizeBrCep(state.checkoutCep) !== digits) return;
+      state.checkoutCepLoading = false;
+      state.checkoutCepInfo = info;
+      state.checkoutCepError = '';
+      state.checkoutAddress = M.composeAddressFromCep(
+        info,
+        state.checkoutNumber,
+        info.complement
+      );
+      const matched = M.matchDeliveryZoneByAddress(activeZones(), info);
+      if (matched) {
+        state.selectedZoneId = matched.id;
+        writeStorage(STORAGE_KEYS.zone, matched.id);
+        showToast(`Endereço encontrado! Região: ${matched.name}`);
+      } else {
+        showToast('Endereço preenchido pelo CEP!');
+      }
+      renderBagDrawer();
+    } catch (err) {
+      if (M.normalizeBrCep(state.checkoutCep) !== digits) return;
+      state.checkoutCepLoading = false;
+      state.checkoutCepInfo = null;
+      state.checkoutCepError =
+        err.message || 'Não foi possível consultar o CEP agora.';
+      renderBagDrawer();
+    }
+  }
+
+  async function lookupCepIntoProfile(rawCep) {
+    const pfNameVal = document.getElementById('pfName')?.value;
+    const pfPhoneVal = document.getElementById('pfPhone')?.value;
+    const digits = M.normalizeBrCep(rawCep !== undefined ? rawCep : state.profileCep);
+    state.profileCep = M.formatBrCep(digits);
+    if (digits.length !== 8) {
+      state.profileCepInfo = null;
+      state.profileCepLoading = false;
+      state.profileCepError = 'Informe um CEP válido com 8 dígitos.';
+      renderProfileView();
+      return;
+    }
+    state.profileCepLoading = true;
+    state.profileCepError = '';
+    const keepName = pfNameVal !== undefined ? pfNameVal : state.user?.name || '';
+    const keepPhone = pfPhoneVal !== undefined ? pfPhoneVal : M.formatBrPhone(state.user?.phone || '');
+    renderProfileView();
+    const restoreBasics = () => {
+      const nEl = document.getElementById('pfName');
+      const pEl = document.getElementById('pfPhone');
+      if (nEl) nEl.value = keepName;
+      if (pEl) pEl.value = keepPhone;
+    };
+    restoreBasics();
+    try {
+      const info = await API.lookupCep(digits);
+      if (M.normalizeBrCep(state.profileCep) !== digits) return;
+      state.profileCepLoading = false;
+      state.profileCepInfo = info;
+      state.profileCepError = '';
+      const formatted = M.composeAddressFromCep(info, '', info.complement);
+      const matched = M.matchDeliveryZoneByAddress(activeZones(), info);
+      renderProfileView();
+      restoreBasics();
+      const addrEl = document.getElementById('pfAddress');
+      if (addrEl) addrEl.value = formatted;
+      const zoneEl = document.getElementById('pfZone');
+      if (zoneEl && matched) zoneEl.value = matched.id;
+      showToast(
+        matched
+          ? `Endereço encontrado! Região: ${matched.name}`
+          : 'Endereço preenchido pelo CEP!'
+      );
+    } catch (err) {
+      if (M.normalizeBrCep(state.profileCep) !== digits) return;
+      state.profileCepLoading = false;
+      state.profileCepInfo = null;
+      state.profileCepError =
+        err.message || 'Não foi possível consultar o CEP agora.';
+      renderProfileView();
+      restoreBasics();
+    }
+  }
+
+  async function lookupCepIntoEditOrder(rawCep) {
+    const eo = state.editingOrder;
+    if (!eo) return;
+    const addrEl = document.getElementById('eoAddr');
+    if (addrEl) eo.address = addrEl.value;
+    const digits = M.normalizeBrCep(rawCep !== undefined ? rawCep : eo.cep);
+    eo.cep = M.formatBrCep(digits);
+    if (digits.length !== 8) {
+      eo.cepInfo = null;
+      eo.cepLoading = false;
+      eo.cepError = 'Informe um CEP válido com 8 dígitos.';
+      renderEditOrderModal();
+      return;
+    }
+    eo.cepLoading = true;
+    eo.cepError = '';
+    renderEditOrderModal();
+    try {
+      const info = await API.lookupCep(digits);
+      if (!state.editingOrder || state.editingOrder.id !== eo.id) return;
+      if (M.normalizeBrCep(state.editingOrder.cep) !== digits) return;
+      eo.cepLoading = false;
+      eo.cepInfo = info;
+      eo.cepError = '';
+      eo.address = M.composeAddressFromCep(info, '', info.complement);
+      const matched = M.matchDeliveryZoneByAddress(activeZones(), info);
+      if (matched) {
+        eo.deliveryZoneId = matched.id;
+        showToast(`Endereço encontrado! Região: ${matched.name}`);
+      } else {
+        showToast('Endereço preenchido pelo CEP!');
+      }
+      renderEditOrderModal();
+    } catch (err) {
+      if (!state.editingOrder || state.editingOrder.id !== eo.id) return;
+      if (M.normalizeBrCep(state.editingOrder.cep) !== digits) return;
+      eo.cepLoading = false;
+      eo.cepInfo = null;
+      eo.cepError = err.message || 'Não foi possível consultar o CEP agora.';
+      renderEditOrderModal();
+    }
+  }
+
   function openBagDrawer() {
     state.checkoutError = '';
     if (!state.checkoutName && state.user?.name && state.user.role === 'customer') {
@@ -1073,6 +1259,18 @@
         ${
           state.deliveryMode === 'entrega'
             ? `
+          <div class="cep-row">
+            <div class="field">
+              <label for="coCep">CEP</label>
+              <input type="text" id="coCep" inputmode="numeric" maxlength="9" placeholder="00000-000" value="${escapeHtml(state.checkoutCep)}">
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="coCepSearchBtn" ${state.checkoutCepLoading ? 'disabled' : ''}>${state.checkoutCepLoading ? 'Buscando...' : 'Buscar'}</button>
+            <div class="field cep-number-field">
+              <label for="coNumber">Número</label>
+              <input type="text" id="coNumber" maxlength="20" placeholder="Nº" value="${escapeHtml(state.checkoutNumber)}">
+            </div>
+          </div>
+          ${renderCepResultCard(state.checkoutCepInfo, zones, state.checkoutCepError, state.checkoutCepLoading)}
           <div class="field">
             <label for="coAddress">Endereço completo</label>
             <textarea id="coAddress" required placeholder="Rua, número, bairro e complemento">${escapeHtml(state.checkoutAddress)}</textarea>
@@ -1136,11 +1334,15 @@
 
     const name = (document.getElementById('coName')?.value || state.checkoutName).trim();
     const phoneDigits = M.normalizeBrPhone(document.getElementById('coPhone')?.value || state.checkoutPhone);
+    const cepVal = document.getElementById('coCep')?.value;
+    const numVal = document.getElementById('coNumber')?.value;
     const address = (document.getElementById('coAddress')?.value || state.checkoutAddress).trim();
     const changeFor = (document.getElementById('coChange')?.value || state.checkoutChangeFor).trim();
 
     state.checkoutName = name;
     state.checkoutPhone = M.formatBrPhone(phoneDigits);
+    if (cepVal !== undefined) state.checkoutCep = M.formatBrCep(cepVal);
+    if (numVal !== undefined) state.checkoutNumber = numVal;
     state.checkoutAddress = address;
     state.checkoutChangeFor = changeFor;
 
@@ -1360,6 +1562,10 @@
       code: order.code,
       deliveryMode: order.deliveryMode,
       deliveryZoneId: order.deliveryZoneId || activeZones()[0]?.id || '',
+      cep: '',
+      cepInfo: null,
+      cepLoading: false,
+      cepError: '',
       address: order.address || '',
       paymentMethod: order.paymentMethod || 'pix',
       changeFor: order.changeFor || '',
@@ -1441,6 +1647,14 @@
         ${
           eo.deliveryMode === 'entrega'
             ? `
+          <div class="cep-row compact">
+            <div class="field">
+              <label for="eoCep">CEP</label>
+              <input type="text" id="eoCep" inputmode="numeric" maxlength="9" placeholder="00000-000" value="${escapeHtml(eo.cep || '')}">
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="eoCepSearchBtn" ${eo.cepLoading ? 'disabled' : ''}>${eo.cepLoading ? 'Buscando...' : 'Buscar'}</button>
+          </div>
+          ${renderCepResultCard(eo.cepInfo, zones, eo.cepError, eo.cepLoading)}
           <div class="field">
             <label for="eoAddr">Endereço</label>
             <textarea id="eoAddr" required>${escapeHtml(eo.address)}</textarea>
@@ -1628,6 +1842,14 @@
             </div>`
               : ''
           }
+          <div class="cep-row compact">
+            <div class="field">
+              <label for="pfCep">CEP</label>
+              <input type="text" id="pfCep" inputmode="numeric" maxlength="9" placeholder="00000-000" value="${escapeHtml(state.profileCep || '')}">
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="pfCepSearchBtn" ${state.profileCepLoading ? 'disabled' : ''}>${state.profileCepLoading ? 'Buscando...' : 'Buscar'}</button>
+          </div>
+          ${renderCepResultCard(state.profileCepInfo, zones, state.profileCepError, state.profileCepLoading)}
           <div class="field">
             <label for="pfAddress">Endereço padrão</label>
             <textarea id="pfAddress" placeholder="Rua, número, bairro e complemento">${escapeHtml(state.user.defaultAddress || '')}</textarea>
@@ -2437,6 +2659,7 @@
 
     const checkoutMode = e.target.closest('[data-checkout-mode]');
     if (checkoutMode) {
+      syncCheckoutDraftFromDom();
       state.deliveryMode = checkoutMode.dataset.checkoutMode;
       writeStorage(STORAGE_KEYS.mode, state.deliveryMode);
       renderBagDrawer();
@@ -2444,6 +2667,7 @@
     }
     const zoneBtn = e.target.closest('[data-select-zone]');
     if (zoneBtn) {
+      syncCheckoutDraftFromDom();
       state.selectedZoneId = zoneBtn.dataset.selectZone;
       writeStorage(STORAGE_KEYS.zone, state.selectedZoneId);
       renderBagDrawer();
@@ -2451,9 +2675,19 @@
     }
     const payBtn = e.target.closest('[data-pay]');
     if (payBtn) {
+      syncCheckoutDraftFromDom();
       state.checkoutPayment = payBtn.dataset.pay;
       renderBagDrawer();
       return;
+    }
+    if (e.target.id === 'coCepSearchBtn') {
+      return lookupCepIntoCheckout();
+    }
+    if (e.target.id === 'pfCepSearchBtn') {
+      return lookupCepIntoProfile();
+    }
+    if (e.target.id === 'eoCepSearchBtn') {
+      return lookupCepIntoEditOrder();
     }
 
     // Order actions
@@ -2976,6 +3210,56 @@
     if (e.target.id === 'coName') state.checkoutName = e.target.value;
     if (e.target.id === 'coAddress') state.checkoutAddress = e.target.value;
     if (e.target.id === 'coChange') state.checkoutChangeFor = e.target.value;
+    if (e.target.id === 'coCep') {
+      const formatted = M.formatBrCep(e.target.value);
+      const digits = M.normalizeBrCep(formatted);
+      const prevDigits = M.normalizeBrCep(state.checkoutCepInfo?.cep || '');
+      e.target.value = formatted;
+      state.checkoutCep = formatted;
+      state.checkoutCepError = '';
+      if (digits.length === 8 && digits !== prevDigits && !state.checkoutCepLoading) {
+        lookupCepIntoCheckout(digits);
+      }
+      return;
+    }
+    if (e.target.id === 'coNumber') {
+      state.checkoutNumber = e.target.value;
+      if (state.checkoutCepInfo) {
+        const composed = M.composeAddressFromCep(
+          state.checkoutCepInfo,
+          state.checkoutNumber,
+          state.checkoutCepInfo.complement
+        );
+        state.checkoutAddress = composed;
+        const addrEl = document.getElementById('coAddress');
+        if (addrEl) addrEl.value = composed;
+      }
+      return;
+    }
+    if (e.target.id === 'pfCep') {
+      const formatted = M.formatBrCep(e.target.value);
+      const digits = M.normalizeBrCep(formatted);
+      const prevDigits = M.normalizeBrCep(state.profileCepInfo?.cep || '');
+      e.target.value = formatted;
+      state.profileCep = formatted;
+      state.profileCepError = '';
+      if (digits.length === 8 && digits !== prevDigits && !state.profileCepLoading) {
+        lookupCepIntoProfile(digits);
+      }
+      return;
+    }
+    if (e.target.id === 'eoCep' && state.editingOrder) {
+      const formatted = M.formatBrCep(e.target.value);
+      const digits = M.normalizeBrCep(formatted);
+      const prevDigits = M.normalizeBrCep(state.editingOrder.cepInfo?.cep || '');
+      e.target.value = formatted;
+      state.editingOrder.cep = formatted;
+      state.editingOrder.cepError = '';
+      if (digits.length === 8 && digits !== prevDigits && !state.editingOrder.cepLoading) {
+        lookupCepIntoEditOrder(digits);
+      }
+      return;
+    }
     if (e.target.id === 'eoAddr' && state.editingOrder) state.editingOrder.address = e.target.value;
     if (e.target.id === 'eoChange' && state.editingOrder) state.editingOrder.changeFor = e.target.value;
     if (['coPhone', 'pfPhone', 'stWhatsapp', 'nsWhatsapp'].includes(e.target.id)) {

@@ -111,6 +111,8 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
       /SQLite conectado/i,
       /Modo GitHub Pages/i,
       /lu_platform_token_v2/,
+      /viacep\.com\.br/i,
+      /brasilapi\.com\.br/i,
     ];
 
     for (const asset of publicAssets) {
@@ -249,6 +251,16 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     ]) {
       const r = await rawReq(baseUrl, 'GET', badPath);
       assert.ok([400, 401, 403, 404].includes(r.status), `Traversal must be rejected: ${badPath}`);
+    }
+
+    // Strict CEP param validation prevents SSRF/path traversal
+    for (const badCepPath of [
+      '/api/cep/..%2Fetc',
+      '/api/cep/12345',
+      '/api/cep/abcdefgh',
+    ]) {
+      const r = await rawReq(baseUrl, 'GET', badCepPath);
+      assert.equal(r.status, 400, `Invalid CEP param must return 400: ${badCepPath}`);
     }
   });
 

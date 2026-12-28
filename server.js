@@ -12,7 +12,13 @@ const {
   uploadToSupabaseStorage,
   downloadFromSupabaseStorage,
 } = require('./supabase-client.js');
-const { normalizeBrPhone } = require('./menu-data.js');
+const {
+  normalizeBrPhone,
+  normalizeBrCep,
+  formatBrCep,
+  composeAddressFromCep,
+  sanitizeText,
+} = require('./menu-data.js');
 const {
   SESSION_COOKIE_NAME,
   getSecurityHeaders,
@@ -233,11 +239,87 @@ function isHttpsRequest(req) {
   return proto === 'https' || Boolean(req.socket?.encrypted) || process.env.NODE_ENV === 'production';
 }
 
+const CEP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CEP_CACHE_MAX_ENTRIES = 1000;
+
+async function fetchJsonWithTimeout(url, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function lookupCepUpstream(cleanCep) {
+  if (!/^\d{8}$/.test(cleanCep)) return null;
+  let lastError = null;
+
+  try {
+    const via = await fetchJsonWithTimeout(`https://viacep.com.br/ws/${cleanCep}/json/`, 4000);
+    if (via.ok && via.data) {
+      if (via.data.erro === true || via.data.erro === 'true') {
+        return null;
+      }
+      if (via.data.cep || via.data.localidade || via.data.logradouro) {
+        const info = {
+          cep: formatBrCep(via.data.cep || cleanCep),
+          street: sanitizeText(via.data.logradouro, 120),
+          neighborhood: sanitizeText(via.data.bairro, 80),
+          city: sanitizeText(via.data.localidade, 80),
+          state: sanitizeText(via.data.uf, 2).toUpperCase(),
+          complement: sanitizeText(via.data.complemento, 60),
+        };
+        info.formatted = composeAddressFromCep(info, '', info.complement);
+        return info;
+      }
+    } else if (via.status === 404) {
+      return null;
+    } else {
+      lastError = new Error(`ViaCEP status ${via.status}`);
+    }
+  } catch (err) {
+    lastError = err;
+  }
+
+  try {
+    const br = await fetchJsonWithTimeout(`https://brasilapi.com.br/api/cep/v1/${cleanCep}`, 4000);
+    if (br.status === 404) return null;
+    if (br.ok && br.data && (br.data.cep || br.data.city || br.data.street)) {
+      const info = {
+        cep: formatBrCep(br.data.cep || cleanCep),
+        street: sanitizeText(br.data.street, 120),
+        neighborhood: sanitizeText(br.data.neighborhood, 80),
+        city: sanitizeText(br.data.city, 80),
+        state: sanitizeText(br.data.state, 2).toUpperCase(),
+        complement: '',
+      };
+      info.formatted = composeAddressFromCep(info, '', '');
+      return info;
+    }
+    lastError = new Error(`BrasilAPI status ${br.status}`);
+  } catch (err) {
+    lastError = err;
+  }
+
+  throw lastError || new Error('Serviço de CEP indisponível.');
+}
+
 function createServerFromRepo(repo, options = {}) {
   const uploadsDir = options.uploadsDir || DEFAULT_UPLOADS_DIR;
   const storageMode = options.storageMode === 'supabase' ? 'supabase' : 'local';
   const allowedOrigins = options.allowedOrigins || parseAllowedOrigins();
   const rateLimitDisabled = Boolean(options.rateLimitDisabled);
+  const cepLookup =
+    typeof options.cepLookup === 'function' ? options.cepLookup : lookupCepUpstream;
+  const cepCache = new Map();
   const demoEnabled =
     options.demoEnabled !== undefined
       ? Boolean(options.demoEnabled)
@@ -246,6 +328,7 @@ function createServerFromRepo(repo, options = {}) {
   const authLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
   const writeLimiter = createRateLimiter({ windowMs: 60_000, max: 45 });
   const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 180 });
+  const cepLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
 
   if (storageMode === 'local' && !fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
@@ -396,6 +479,57 @@ function createServerFromRepo(repo, options = {}) {
       // Health — zero metadata disclosure
       if (pathname === '/api/health' && method === 'GET') {
         return sendJson(res, 200, { ok: true });
+      }
+
+      // CEP Lookup BFF proxy (keeps external APIs off the browser & respects connect-src 'self')
+      const cepMatch = /^\/api\/cep\/([^/]+)$/.exec(pathname);
+      if (cepMatch && method === 'GET') {
+        if (!enforceRate(res, cepLimiter, `cep:${ip}`)) return;
+        let rawSeg;
+        try {
+          rawSeg = decodeURIComponent(cepMatch[1]);
+        } catch {
+          return sendJson(res, 400, { error: 'CEP inválido. Informe 8 dígitos.' });
+        }
+        if (!/^\d{5}-?\d{3}$/.test(rawSeg)) {
+          return sendJson(res, 400, { error: 'CEP inválido. Informe 8 dígitos.' });
+        }
+        const cleanCep = normalizeBrCep(rawSeg);
+        const cached = cepCache.get(cleanCep);
+        if (cached && cached.expiresAt > Date.now()) {
+          return sendJson(res, 200, cached.value);
+        }
+        try {
+          const info = await cepLookup(cleanCep);
+          if (!info) {
+            return sendJson(res, 404, { error: 'CEP não encontrado.' });
+          }
+          const normalized = {
+            cep: formatBrCep(info.cep || cleanCep),
+            street: sanitizeText(info.street, 120),
+            neighborhood: sanitizeText(info.neighborhood, 80),
+            city: sanitizeText(info.city, 80),
+            state: sanitizeText(info.state, 2).toUpperCase(),
+            complement: sanitizeText(info.complement, 60),
+          };
+          normalized.formatted =
+            sanitizeText(info.formatted, 220) ||
+            composeAddressFromCep(normalized, '', normalized.complement);
+          if (cepCache.size >= CEP_CACHE_MAX_ENTRIES) {
+            const oldestKey = cepCache.keys().next().value;
+            cepCache.delete(oldestKey);
+          }
+          cepCache.set(cleanCep, {
+            value: normalized,
+            expiresAt: Date.now() + CEP_CACHE_TTL_MS,
+          });
+          return sendJson(res, 200, normalized);
+        } catch (err) {
+          console.error('[cep lookup error]', sanitizeForLog(err));
+          return sendJson(res, 503, {
+            error: 'Não foi possível consultar o CEP agora. Preencha o endereço manualmente.',
+          });
+        }
       }
 
       // Public Stores list
