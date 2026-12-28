@@ -129,7 +129,8 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     assert.equal(boot.status, 200);
     assert.equal(boot.json.categories.length, 13);
     assert.equal(boot.json.products.length, 51);
-    assert.equal(boot.json.zones.length, 5);
+    assert.equal(boot.json.zones.length, 0, 'Public bootstrap must hide delivery zones from customers');
+    assert.equal(boot.json.store.minDeliveryFee, 5);
     assert.equal(boot.json.photos.length, 3);
     assert.ok(boot.json.products.every((p) => Array.isArray(p.ingredients) && p.prepTimeMinutes > 0));
     assert.ok(boot.json.store.avgPrepMinutes > 0);
@@ -181,6 +182,18 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     });
     assert.equal(pf.status, 200);
     assert.equal(pf.json.user.name, 'Ana Paula Teste');
+
+    const ownerBoot = await jsonReq(baseUrl, 'GET', '/api/stores/lu-burguers/bootstrap', {
+      cookie: luOwnerCookie,
+    });
+    assert.equal(ownerBoot.status, 200);
+    assert.equal(ownerBoot.json.zones.length, 5, 'Store owner must receive all delivery zones');
+
+    const custBoot = await jsonReq(baseUrl, 'GET', '/api/stores/lu-burguers/bootstrap', {
+      cookie: cust1Cookie,
+    });
+    assert.equal(custBoot.status, 200);
+    assert.equal(custBoot.json.zones.length, 0, 'Customer must not receive delivery zones list');
 
     const temp = await jsonReq(baseUrl, 'POST', '/api/auth/customer', {
       body: { phone: '12966663333', name: 'Temp User' },
@@ -369,6 +382,23 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     assert.match(ord.json.whatsapp.storeText, /Sem Tomate/);
     assert.match(ord.json.whatsapp.storeText, /Moreira César/);
 
+    // Enforce store pricing based on CEP/address even if client spoofs a cheaper deliveryZoneId
+    const spoofed = await jsonReq(baseUrl, 'POST', '/api/stores/lu-burguers/orders', {
+      cookie: cust1Cookie,
+      body: {
+        customer: { name: 'Ana Paula Teste', phone: '12988881111' },
+        deliveryMode: 'entrega',
+        deliveryZoneId: 'centro',
+        cep: '12440-010',
+        address: 'Av. das Palmeiras, 120 - Moreira César',
+        paymentMethod: 'pix',
+        items: [{ id: 'x-bacon', qty: 1 }],
+      },
+    });
+    assert.equal(spoofed.status, 201);
+    assert.equal(spoofed.json.deliveryZoneName, 'Moreira César');
+    assert.equal(spoofed.json.deliveryFee, 12);
+
     const otherRead = await jsonReq(
       baseUrl,
       'GET',
@@ -547,7 +577,7 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
         return {
           cep: '12440-010',
           street: 'Avenida das Palmeiras',
-          neighborhood: 'Moreira César',
+          neighborhood: 'Loteamento São Vicente de Paulo',
           city: 'Pindamonhangaba',
           state: 'SP',
           complement: '',
@@ -581,8 +611,26 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
       assert.equal(ok2.json.cep, '12400-010');
       assert.equal(calls.length, 1, 'Repeated CEP lookup should be served from cache');
 
-      const okMc = await jsonReq(cepBase, 'GET', '/api/cep/12440-010');
+      const okMc = await jsonReq(cepBase, 'GET', '/api/cep/12440-010?store=lu-burguers');
       assert.equal(okMc.status, 200);
+      assert.equal(okMc.json.deliveryZone?.id, 'moreira-cesar');
+      assert.equal(okMc.json.deliveryZone?.fee, 12);
+      assert.equal(okMc.json.zones, undefined);
+
+      // Delivery quote endpoint returns only single matched zone or null
+      const quoteSantana = await jsonReq(cepBase, 'POST', '/api/stores/lu-burguers/delivery-quote', {
+        body: { address: 'Rua Teste, 50 - Santana' },
+      });
+      assert.equal(quoteSantana.status, 200);
+      assert.equal(quoteSantana.json.deliveryZone?.name, 'Santana / Bosque');
+      assert.equal(quoteSantana.json.deliveryZone?.fee, 7);
+      assert.equal(quoteSantana.json.deliveryZone?.neighborhoods, undefined);
+
+      const quoteEmpty = await jsonReq(cepBase, 'POST', '/api/stores/lu-burguers/delivery-quote', {
+        body: { address: '' },
+      });
+      assert.equal(quoteEmpty.status, 200);
+      assert.equal(quoteEmpty.json.deliveryZone, null);
 
       // Invalid formats rejected with 400
       for (const bad of ['12345', 'abcdefgh', '12400-01a']) {

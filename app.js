@@ -4,7 +4,6 @@
 
   const STORAGE_KEYS = {
     mode: 'lu_burguers_mode_v2',
-    zone: 'lu_burguers_zone_v2',
     activeSlug: 'lu_burguers_slug_v2',
   };
 
@@ -36,7 +35,7 @@
     categories: [...M.CATEGORIES],
     products: [...M.MENU_ITEMS],
     addons: [...M.ADDONS],
-    zones: [...M.DEFAULT_DELIVERY_ZONES],
+    zones: [],
     photos: [...M.DEFAULT_STORE_PHOTOS],
     user: null,
     userStoreSlug: null,
@@ -58,7 +57,6 @@
     addonsManageOpen: false,
     bag: [],
     deliveryMode: readStorage(STORAGE_KEYS.mode, 'entrega'),
-    selectedZoneId: readStorage(STORAGE_KEYS.zone, ''),
     activeCategory: 'destaques',
     searchQuery: '',
     hoursOpen: false,
@@ -84,6 +82,7 @@
     checkoutCepLoading: false,
     checkoutCepError: '',
     checkoutAddress: '',
+    checkoutZone: null,
     checkoutChangeFor: '',
     checkoutError: '',
     checkoutSubmitting: false,
@@ -91,6 +90,7 @@
     profileCepInfo: null,
     profileCepLoading: false,
     profileCepError: '',
+    profileZoneId: '',
     editingOrder: null,
     editorState: null,
     platformOverview: null,
@@ -102,6 +102,8 @@
 
   let pollTimer = null;
   let toastTimer = null;
+  let coQuoteTimer = null;
+  let eoQuoteTimer = null;
 
   const PRESET_IMAGES = [
     { label: 'X Tudo', src: 'img/hero.jpg' },
@@ -138,12 +140,6 @@
 
   function activeZones() {
     return state.zones.filter((z) => z.active !== false);
-  }
-
-  function getSelectedZone() {
-    const list = activeZones();
-    if (!list.length) return null;
-    return list.find((z) => z.id === state.selectedZoneId) || list[0];
   }
 
   function isManager() {
@@ -253,12 +249,11 @@
       }
     }
 
-    const zone = state.deliveryMode === 'entrega' ? getSelectedZone() : null;
+    const zone = state.deliveryMode === 'entrega' ? state.checkoutZone : null;
+    const feeKnown = state.deliveryMode !== 'entrega' || Boolean(zone);
     const fee =
-      state.deliveryMode === 'entrega' && count > 0
-        ? zone
-          ? Number(zone.fee) || 0
-          : Number(state.store.deliveryFee) || 0
+      state.deliveryMode === 'entrega' && count > 0 && zone
+        ? Number(zone.fee) || 0
         : 0;
 
     return {
@@ -268,6 +263,7 @@
       total: Math.round((subtotal + fee) * 100) / 100,
       hasConsultItems,
       zone,
+      feeKnown,
     };
   }
 
@@ -293,9 +289,6 @@
       state.addons = Array.isArray(data.addons) ? data.addons : [];
       state.zones = Array.isArray(data.zones) ? data.zones : [];
       state.photos = Array.isArray(data.photos) ? data.photos : [];
-      if (!activeZones().some((z) => z.id === state.selectedZoneId)) {
-        state.selectedZoneId = activeZones()[0]?.id || '';
-      }
       if (!state.categories.some((c) => c.id === state.activeCategory)) {
         state.activeCategory = state.categories[0]?.id || 'destaques';
       }
@@ -531,10 +524,10 @@
       document.getElementById('storePromoText').textContent = promoText;
     }
 
-    const zones = activeZones();
-    const minFee = zones.length
-      ? Math.min(...zones.map((z) => Number(z.fee) || 0))
-      : Number(s.deliveryFee) || 0;
+    const minFee =
+      s.minDeliveryFee !== undefined && s.minDeliveryFee !== null
+        ? Number(s.minDeliveryFee) || 0
+        : Number(s.deliveryFee) || 0;
     const avgPrep = s.effectivePrepMinutes || s.avgPrepMinutes || 20;
 
     document.getElementById('storeMetaRow').innerHTML = `
@@ -947,7 +940,7 @@
   }
 
   /* Bag & Checkout */
-  function renderCepResultCard(info, zones, errText, loading) {
+  function renderCepResultCard(info, errText, loading) {
     if (loading) {
       return '<div class="cep-result-card"><span class="cep-result-hint">Buscando endereço pelo CEP...</span></div>';
     }
@@ -958,14 +951,131 @@
     const cityState = [info.city, info.state].filter(Boolean).join(' - ');
     const headline = [info.street, info.neighborhood].filter(Boolean).join(' · ');
     const summaryLine = [headline, cityState].filter(Boolean).join(', ');
-    const matched = M.matchDeliveryZoneByAddress(zones, info);
+    const dz = info.deliveryZone || null;
     return `
       <div class="cep-result-card">
         <span class="cep-result-line">📍 ${escapeHtml(summaryLine || info.formatted || info.cep)}</span>
         ${!info.street ? '<span class="cep-result-hint">Complete o nome da rua e o número abaixo.</span>' : ''}
-        ${matched ? `<span class="cep-zone-badge">Região detectada: ${escapeHtml(matched.name)} · ${escapeHtml(M.formatBRL(matched.fee))}</span>` : ''}
+        ${
+          dz
+            ? `<span class="cep-zone-badge">Entrega (${escapeHtml(dz.name)}) · ${escapeHtml(M.formatBRL(dz.fee))}</span>`
+            : '<span class="cep-result-hint">Valor da entrega será confirmado pela loja.</span>'
+        }
       </div>
     `;
+  }
+
+  function renderCheckoutTotalsInner(summary) {
+    const avgPrep = state.store.effectivePrepMinutes || state.store.avgPrepMinutes || 20;
+    const estMinutes = summary.zone
+      ? avgPrep + (Number(summary.zone.extraMinutes) || 0)
+      : avgPrep + 15;
+    const consultTag = summary.hasConsultItems ? ' (+ consulta)' : '';
+    const addrLen = String(state.checkoutAddress || '').trim().length;
+    const deliveryLabel =
+      state.deliveryMode === 'entrega'
+        ? summary.zone
+          ? `Entrega · ${escapeHtml(summary.zone.name)}`
+          : 'Entrega'
+        : 'Retirada';
+    const deliveryVal =
+      state.deliveryMode === 'entrega'
+        ? summary.zone
+          ? escapeHtml(M.formatBRL(summary.deliveryFee))
+          : addrLen >= 5
+            ? 'Definido pela loja'
+            : 'Informe o CEP'
+        : 'Grátis';
+    const totalVal =
+      state.deliveryMode === 'entrega' && !summary.zone
+        ? `${escapeHtml(M.formatBRL(summary.subtotal))}${consultTag} + entrega`
+        : `${escapeHtml(M.formatBRL(summary.total))}${consultTag}`;
+    return `
+      <div class="totals-line">
+        <span>Subtotal</span>
+        <span>${escapeHtml(M.formatBRL(summary.subtotal))}${consultTag}</span>
+      </div>
+      <div class="totals-line">
+        <span>${deliveryLabel}</span>
+        <span>${deliveryVal}</span>
+      </div>
+      <div class="totals-line">
+        <span>Previsão estimada</span>
+        <span>${state.deliveryMode === 'entrega' ? `~${estMinutes} min` : escapeHtml(state.store.pickupTime)}</span>
+      </div>
+      <div class="totals-line grand">
+        <span>Total</span>
+        <span>${totalVal}</span>
+      </div>
+    `;
+  }
+
+  function updateCheckoutTotalsInPlace() {
+    const box = document.getElementById('checkoutTotalsBox');
+    if (box) box.innerHTML = renderCheckoutTotalsInner(computeBagSummary());
+  }
+
+  function scheduleCheckoutQuote(address, cep) {
+    clearTimeout(coQuoteTimer);
+    coQuoteTimer = setTimeout(async () => {
+      try {
+        const res = await API.quoteDelivery(state.activeSlug, { address, cep });
+        state.checkoutZone = res?.deliveryZone || null;
+        updateCheckoutTotalsInPlace();
+      } catch {
+        // ignore transient quote errors
+      }
+    }, 400);
+  }
+
+  function updateEditOrderTotalsInPlace() {
+    const eo = state.editingOrder;
+    const box = document.getElementById('editOrderTotalsBox');
+    if (!eo || !box) return;
+    const estSubtotal = eo.items.reduce(
+      (sum, it) => sum + (it.unitPrice !== null ? Number(it.unitPrice) * it.qty : 0),
+      0
+    );
+    const hasZone = eo.deliveryMode !== 'entrega' || Boolean(eo.deliveryZone);
+    const estFee =
+      eo.deliveryMode === 'entrega' && eo.deliveryZone
+        ? Number(eo.deliveryZone.fee) || 0
+        : 0;
+    const feeText =
+      eo.deliveryMode !== 'entrega'
+        ? 'Grátis'
+        : hasZone
+          ? escapeHtml(M.formatBRL(estFee))
+          : 'Definido pela loja';
+    const totalText =
+      eo.deliveryMode === 'entrega' && !hasZone
+        ? `${escapeHtml(M.formatBRL(estSubtotal))} + entrega`
+        : escapeHtml(M.formatBRL(estSubtotal + estFee));
+    box.innerHTML = `
+      <div class="totals-line"><span>Subtotal estimado</span><span>${escapeHtml(M.formatBRL(estSubtotal))}</span></div>
+      <div class="totals-line"><span>${eo.deliveryMode === 'entrega' && eo.deliveryZone?.name ? `Entrega · ${escapeHtml(eo.deliveryZone.name)}` : 'Frete'}</span><span>${feeText}</span></div>
+      <div class="totals-line grand"><span>Novo total</span><span>${totalText}</span></div>
+    `;
+  }
+
+  function scheduleEditOrderQuote(eo) {
+    clearTimeout(eoQuoteTimer);
+    const targetId = eo.id;
+    eoQuoteTimer = setTimeout(async () => {
+      if (!state.editingOrder || state.editingOrder.id !== targetId) return;
+      try {
+        const res = await API.quoteDelivery(state.activeSlug, {
+          address: state.editingOrder.address,
+          cep: state.editingOrder.cep,
+        });
+        if (!state.editingOrder || state.editingOrder.id !== targetId) return;
+        state.editingOrder.deliveryZone = res?.deliveryZone || null;
+        state.editingOrder.deliveryZoneId = res?.deliveryZone?.id || '';
+        updateEditOrderTotalsInPlace();
+      } catch {
+        // ignore transient quote errors
+      }
+    }, 400);
   }
 
   function syncCheckoutDraftFromDom() {
@@ -998,7 +1108,7 @@
     state.checkoutCepError = '';
     renderBagDrawer();
     try {
-      const info = await API.lookupCep(digits);
+      const info = await API.lookupCep(digits, state.activeSlug);
       if (M.normalizeBrCep(state.checkoutCep) !== digits) return;
       state.checkoutCepLoading = false;
       state.checkoutCepInfo = info;
@@ -1008,11 +1118,11 @@
         state.checkoutNumber,
         info.complement
       );
-      const matched = M.matchDeliveryZoneByAddress(activeZones(), info);
-      if (matched) {
-        state.selectedZoneId = matched.id;
-        writeStorage(STORAGE_KEYS.zone, matched.id);
-        showToast(`Endereço encontrado! Região: ${matched.name}`);
+      state.checkoutZone = info.deliveryZone || null;
+      if (state.checkoutZone) {
+        showToast(
+          `Endereço encontrado! Entrega: ${M.formatBRL(state.checkoutZone.fee)}`
+        );
       } else {
         showToast('Endereço preenchido pelo CEP!');
       }
@@ -1052,22 +1162,20 @@
     };
     restoreBasics();
     try {
-      const info = await API.lookupCep(digits);
+      const info = await API.lookupCep(digits, state.activeSlug);
       if (M.normalizeBrCep(state.profileCep) !== digits) return;
       state.profileCepLoading = false;
       state.profileCepInfo = info;
       state.profileCepError = '';
+      state.profileZoneId = info.deliveryZone?.id || '';
       const formatted = M.composeAddressFromCep(info, '', info.complement);
-      const matched = M.matchDeliveryZoneByAddress(activeZones(), info);
       renderProfileView();
       restoreBasics();
       const addrEl = document.getElementById('pfAddress');
       if (addrEl) addrEl.value = formatted;
-      const zoneEl = document.getElementById('pfZone');
-      if (zoneEl && matched) zoneEl.value = matched.id;
       showToast(
-        matched
-          ? `Endereço encontrado! Região: ${matched.name}`
+        info.deliveryZone
+          ? `Endereço encontrado! Entrega: ${M.formatBRL(info.deliveryZone.fee)}`
           : 'Endereço preenchido pelo CEP!'
       );
     } catch (err) {
@@ -1099,17 +1207,19 @@
     eo.cepError = '';
     renderEditOrderModal();
     try {
-      const info = await API.lookupCep(digits);
+      const info = await API.lookupCep(digits, state.activeSlug);
       if (!state.editingOrder || state.editingOrder.id !== eo.id) return;
       if (M.normalizeBrCep(state.editingOrder.cep) !== digits) return;
       eo.cepLoading = false;
       eo.cepInfo = info;
       eo.cepError = '';
       eo.address = M.composeAddressFromCep(info, '', info.complement);
-      const matched = M.matchDeliveryZoneByAddress(activeZones(), info);
-      if (matched) {
-        eo.deliveryZoneId = matched.id;
-        showToast(`Endereço encontrado! Região: ${matched.name}`);
+      eo.deliveryZone = info.deliveryZone || null;
+      eo.deliveryZoneId = info.deliveryZone?.id || '';
+      if (eo.deliveryZone) {
+        showToast(
+          `Endereço encontrado! Entrega: ${M.formatBRL(eo.deliveryZone.fee)}`
+        );
       } else {
         showToast('Endereço preenchido pelo CEP!');
       }
@@ -1135,8 +1245,8 @@
     if (!state.checkoutAddress && state.user?.defaultAddress) {
       state.checkoutAddress = state.user.defaultAddress;
     }
-    if (!state.selectedZoneId && state.user?.defaultZoneId) {
-      state.selectedZoneId = state.user.defaultZoneId;
+    if (!state.checkoutZone && (state.checkoutAddress || state.checkoutCep)) {
+      scheduleCheckoutQuote(state.checkoutAddress, state.checkoutCep);
     }
     renderBagDrawer();
     document.getElementById('bagDrawer').classList.remove('hidden');
@@ -1205,11 +1315,6 @@
       })
       .join('');
 
-    const zones = activeZones();
-    const avgPrep = state.store.effectivePrepMinutes || state.store.avgPrepMinutes || 20;
-    const estMinutes = summary.zone ? avgPrep + (Number(summary.zone.extraMinutes) || 0) : avgPrep + 15;
-    const consultTag = summary.hasConsultItems ? ' (+ consulta)' : '';
-
     body.innerHTML = `
       <div>${itemsHtml}</div>
 
@@ -1220,29 +1325,6 @@
           <button type="button" class="ios-seg-btn ${state.deliveryMode === 'retirada' ? 'active' : ''}" data-checkout-mode="retirada">Retirada grátis</button>
         </div>
       </div>
-
-      ${
-        state.deliveryMode === 'entrega' && zones.length
-          ? `
-        <div>
-          <p class="section-caption">Região de entrega (frete calculado por região)</p>
-          <div class="zone-card-list">
-            ${zones
-              .map(
-                (z) => `
-              <button type="button" class="zone-choice ${summary.zone?.id === z.id ? 'active' : ''}" data-select-zone="${escapeHtml(z.id)}">
-                <div>
-                  <div class="zone-choice-title">${escapeHtml(z.name)}</div>
-                  ${z.neighborhoods ? `<div class="zone-choice-sub">${escapeHtml(z.neighborhoods)}</div>` : ''}
-                </div>
-                <span class="zone-choice-fee">${escapeHtml(M.formatBRL(z.fee))}</span>
-              </button>`
-              )
-              .join('')}
-          </div>
-        </div>`
-          : ''
-      }
 
       <form id="checkoutForm" style="display:flex;flex-direction:column;gap:12px">
         <div class="field">
@@ -1270,7 +1352,7 @@
               <input type="text" id="coNumber" maxlength="20" placeholder="Nº" value="${escapeHtml(state.checkoutNumber)}">
             </div>
           </div>
-          ${renderCepResultCard(state.checkoutCepInfo, zones, state.checkoutCepError, state.checkoutCepLoading)}
+          ${renderCepResultCard(state.checkoutCepInfo, state.checkoutCepError, state.checkoutCepLoading)}
           <div class="field">
             <label for="coAddress">Endereço completo</label>
             <textarea id="coAddress" required placeholder="Rua, número, bairro e complemento">${escapeHtml(state.checkoutAddress)}</textarea>
@@ -1300,23 +1382,8 @@
             : ''
         }
 
-        <div class="totals-box">
-          <div class="totals-line">
-            <span>Subtotal</span>
-            <span>${escapeHtml(M.formatBRL(summary.subtotal))}${consultTag}</span>
-          </div>
-          <div class="totals-line">
-            <span>${state.deliveryMode === 'entrega' ? `Entrega${summary.zone ? ` · ${escapeHtml(summary.zone.name)}` : ''}` : 'Retirada'}</span>
-            <span>${state.deliveryMode === 'entrega' ? escapeHtml(M.formatBRL(summary.deliveryFee)) : 'Grátis'}</span>
-          </div>
-          <div class="totals-line">
-            <span>Previsão estimada</span>
-            <span>${state.deliveryMode === 'entrega' ? `~${estMinutes} min` : escapeHtml(state.store.pickupTime)}</span>
-          </div>
-          <div class="totals-line grand">
-            <span>Total</span>
-            <span>${escapeHtml(M.formatBRL(summary.total))}${consultTag}</span>
-          </div>
+        <div class="totals-box" id="checkoutTotalsBox">
+          ${renderCheckoutTotalsInner(summary)}
         </div>
 
         ${state.checkoutError ? `<div class="form-error">${escapeHtml(state.checkoutError)}</div>` : ''}
@@ -1359,7 +1426,7 @@
       return renderBagDrawer();
     }
 
-    const zone = state.deliveryMode === 'entrega' ? getSelectedZone() : null;
+    const zone = state.deliveryMode === 'entrega' ? state.checkoutZone : null;
     state.checkoutError = '';
     state.checkoutSubmitting = true;
     renderBagDrawer();
@@ -1369,6 +1436,7 @@
         customer: { name, phone: phoneDigits },
         deliveryMode: state.deliveryMode,
         deliveryZoneId: zone ? zone.id : '',
+        cep: state.checkoutCep,
         address,
         paymentMethod: state.checkoutPayment,
         changeFor,
@@ -1561,7 +1629,15 @@
       id: order.id,
       code: order.code,
       deliveryMode: order.deliveryMode,
-      deliveryZoneId: order.deliveryZoneId || activeZones()[0]?.id || '',
+      deliveryZoneId: order.deliveryZoneId || '',
+      deliveryZone: order.deliveryZoneId
+        ? {
+            id: order.deliveryZoneId,
+            name: order.deliveryZoneName || '',
+            fee: Number(order.deliveryFee) || 0,
+            extraMinutes: 0,
+          }
+        : null,
       cep: '',
       cepInfo: null,
       cepLoading: false,
@@ -1593,16 +1669,6 @@
     const eo = state.editingOrder;
     if (!eo) return;
     document.getElementById('editOrderTitle').textContent = `Editar ${eo.code}`;
-    const zones = activeZones();
-    const selZone =
-      eo.deliveryMode === 'entrega'
-        ? zones.find((z) => z.id === eo.deliveryZoneId) || zones[0]
-        : null;
-    const estSubtotal = eo.items.reduce(
-      (sum, it) => sum + (it.unitPrice !== null ? Number(it.unitPrice) * it.qty : 0),
-      0
-    );
-    const estFee = eo.deliveryMode === 'entrega' ? (selZone ? Number(selZone.fee) || 0 : Number(state.store.deliveryFee) || 0) : 0;
 
     document.getElementById('editOrderBody').innerHTML = `
       <form id="editOrderForm" style="display:flex;flex-direction:column;gap:14px">
@@ -1633,18 +1699,6 @@
         </div>
 
         ${
-          eo.deliveryMode === 'entrega' && zones.length
-            ? `
-          <div class="field">
-            <label for="eoZone">Região de entrega</label>
-            <select id="eoZone">
-              ${zones.map((z) => `<option value="${escapeHtml(z.id)}" ${selZone?.id === z.id ? 'selected' : ''}>${escapeHtml(z.name)} (${escapeHtml(M.formatBRL(z.fee))})</option>`).join('')}
-            </select>
-          </div>`
-            : ''
-        }
-
-        ${
           eo.deliveryMode === 'entrega'
             ? `
           <div class="cep-row compact">
@@ -1654,7 +1708,7 @@
             </div>
             <button type="button" class="btn-secondary btn-sm" id="eoCepSearchBtn" ${eo.cepLoading ? 'disabled' : ''}>${eo.cepLoading ? 'Buscando...' : 'Buscar'}</button>
           </div>
-          ${renderCepResultCard(eo.cepInfo, zones, eo.cepError, eo.cepLoading)}
+          ${renderCepResultCard(eo.cepInfo, eo.cepError, eo.cepLoading)}
           <div class="field">
             <label for="eoAddr">Endereço</label>
             <textarea id="eoAddr" required>${escapeHtml(eo.address)}</textarea>
@@ -1674,15 +1728,12 @@
             : ''
         }
 
-        <div class="totals-box">
-          <div class="totals-line"><span>Subtotal estimado</span><span>${escapeHtml(M.formatBRL(estSubtotal))}</span></div>
-          <div class="totals-line"><span>Frete</span><span>${escapeHtml(M.formatBRL(estFee))}</span></div>
-          <div class="totals-line grand"><span>Novo total</span><span>${escapeHtml(M.formatBRL(estSubtotal + estFee))}</span></div>
-        </div>
+        <div class="totals-box" id="editOrderTotalsBox"></div>
 
         <button type="submit" class="btn-primary btn-block">Salvar alterações do pedido</button>
       </form>
     `;
+    updateEditOrderTotalsInPlace();
   }
 
   /* Customer Views: Orders, Chat, Profile */
@@ -1802,7 +1853,6 @@
       return;
     }
 
-    const zones = activeZones();
     const roleLabel =
       state.user.role === 'platform_admin'
         ? 'Gestão da Plataforma'
@@ -1830,18 +1880,6 @@
         ${
           state.user.role === 'customer'
             ? `
-          ${
-            zones.length
-              ? `
-            <div class="field">
-              <label for="pfZone">Região padrão de entrega</label>
-              <select id="pfZone">
-                <option value="">Selecionar depois</option>
-                ${zones.map((z) => `<option value="${escapeHtml(z.id)}" ${state.user.defaultZoneId === z.id ? 'selected' : ''}>${escapeHtml(z.name)} (${escapeHtml(M.formatBRL(z.fee))})</option>`).join('')}
-              </select>
-            </div>`
-              : ''
-          }
           <div class="cep-row compact">
             <div class="field">
               <label for="pfCep">CEP</label>
@@ -1849,7 +1887,7 @@
             </div>
             <button type="button" class="btn-secondary btn-sm" id="pfCepSearchBtn" ${state.profileCepLoading ? 'disabled' : ''}>${state.profileCepLoading ? 'Buscando...' : 'Buscar'}</button>
           </div>
-          ${renderCepResultCard(state.profileCepInfo, zones, state.profileCepError, state.profileCepLoading)}
+          ${renderCepResultCard(state.profileCepInfo, state.profileCepError, state.profileCepLoading)}
           <div class="field">
             <label for="pfAddress">Endereço padrão</label>
             <textarea id="pfAddress" placeholder="Rua, número, bairro e complemento">${escapeHtml(state.user.defaultAddress || '')}</textarea>
@@ -2030,7 +2068,7 @@
           <div class="panel-card-head">
             <div>
               <h2>Frete por Região</h2>
-              <div style="font-size:12.5px;color:var(--muted)">Defina valores e tempos extras diferentes para cada bairro ou região.</div>
+              <div style="font-size:12.5px;color:var(--muted)">Apenas a loja vê e define os valores de entrega por bairro. Para o cliente, o frete é calculado automaticamente pelo CEP/endereço.</div>
             </div>
             <button type="button" class="btn-primary btn-sm" id="btnNewZone">+ Nova região</button>
           </div>
@@ -2665,14 +2703,6 @@
       renderBagDrawer();
       return;
     }
-    const zoneBtn = e.target.closest('[data-select-zone]');
-    if (zoneBtn) {
-      syncCheckoutDraftFromDom();
-      state.selectedZoneId = zoneBtn.dataset.selectZone;
-      writeStorage(STORAGE_KEYS.zone, state.selectedZoneId);
-      renderBagDrawer();
-      return;
-    }
     const payBtn = e.target.closest('[data-pay]');
     if (payBtn) {
       syncCheckoutDraftFromDom();
@@ -3011,9 +3041,7 @@
         state.userStoreSlug = res.storeSlug || state.activeSlug;
         state.activeChatPhone = '';
         state.activeChatName = '';
-        if (res.storeSlug && res.storeSlug !== state.activeSlug) {
-          await loadBootstrap(res.storeSlug);
-        }
+        await loadBootstrap(res.storeSlug || state.activeSlug);
         await Promise.all([loadOrders(), loadChatData()]);
         renderBadges();
         if (role === 'store_owner') {
@@ -3037,6 +3065,7 @@
       state.chatMessages = [];
       state.chatThreads = [];
       state.chatUnreadCount = 0;
+      await loadBootstrap(state.activeSlug);
       renderBadges();
       renderProfileView();
       showToast('Você saiu da conta.');
@@ -3073,11 +3102,6 @@
     if (e.target.id === 'catalogCategoryFilter') {
       state.catalogCategory = e.target.value;
       return renderStorePanelBody();
-    }
-
-    if (e.target.id === 'eoZone' && state.editingOrder) {
-      state.editingOrder.deliveryZoneId = e.target.value;
-      return renderEditOrderModal();
     }
 
     const togProd = e.target.closest('[data-toggle-product]');
@@ -3208,7 +3232,11 @@
     }
     if (e.target.id === 'itemNotesInput') state.modalNotes = e.target.value;
     if (e.target.id === 'coName') state.checkoutName = e.target.value;
-    if (e.target.id === 'coAddress') state.checkoutAddress = e.target.value;
+    if (e.target.id === 'coAddress') {
+      state.checkoutAddress = e.target.value;
+      scheduleCheckoutQuote(state.checkoutAddress, state.checkoutCep);
+      return;
+    }
     if (e.target.id === 'coChange') state.checkoutChangeFor = e.target.value;
     if (e.target.id === 'coCep') {
       const formatted = M.formatBrCep(e.target.value);
@@ -3260,7 +3288,11 @@
       }
       return;
     }
-    if (e.target.id === 'eoAddr' && state.editingOrder) state.editingOrder.address = e.target.value;
+    if (e.target.id === 'eoAddr' && state.editingOrder) {
+      state.editingOrder.address = e.target.value;
+      scheduleEditOrderQuote(state.editingOrder);
+      return;
+    }
     if (e.target.id === 'eoChange' && state.editingOrder) state.editingOrder.changeFor = e.target.value;
     if (['coPhone', 'pfPhone', 'stWhatsapp', 'nsWhatsapp'].includes(e.target.id)) {
       e.target.value = M.formatBrPhone(e.target.value);
@@ -3313,7 +3345,7 @@
         const res = await API.loginStaff(email, pass);
         state.user = res.user;
         state.userStoreSlug = res.storeSlug;
-        if (res.storeSlug) await loadBootstrap(res.storeSlug);
+        await loadBootstrap(res.storeSlug || state.activeSlug);
         await Promise.all([loadOrders(), loadChatData()]);
         showToast(`Bem-vindo(a), ${res.user.name}!`);
         if (res.user.role === 'platform_admin') {
@@ -3334,7 +3366,7 @@
           name: document.getElementById('pfName').value,
           phone: document.getElementById('pfPhone').value,
           defaultAddress: document.getElementById('pfAddress')?.value,
-          defaultZoneId: document.getElementById('pfZone')?.value,
+          defaultZoneId: state.profileZoneId || state.user?.defaultZoneId || '',
         });
         state.user = res.user;
         renderBadges();
@@ -3350,6 +3382,7 @@
         await API.editOrder(state.activeSlug, state.editingOrder.id, {
           deliveryMode: state.editingOrder.deliveryMode,
           deliveryZoneId: state.editingOrder.deliveryZoneId,
+          cep: state.editingOrder.cep || '',
           address: state.editingOrder.address,
           paymentMethod: state.editingOrder.paymentMethod,
           changeFor: state.editingOrder.changeFor,

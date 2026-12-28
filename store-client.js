@@ -264,31 +264,15 @@
     });
   }
 
-  const STATIC_PINDA_CEP_TABLE = {
-    '12400': { neighborhood: 'Centro', city: 'Pindamonhangaba', state: 'SP' },
-    '12401': { neighborhood: 'Santana', city: 'Pindamonhangaba', state: 'SP' },
-    '12402': { neighborhood: 'Alto do Cardoso', city: 'Pindamonhangaba', state: 'SP' },
-    '12403': { neighborhood: 'Boa Vista', city: 'Pindamonhangaba', state: 'SP' },
-    '12405': { neighborhood: 'São Benedito', city: 'Pindamonhangaba', state: 'SP' },
-    '12410': { neighborhood: 'Centro', city: 'Pindamonhangaba', state: 'SP' },
-    '12411': { neighborhood: 'Crispim', city: 'Pindamonhangaba', state: 'SP' },
-    '12412': { neighborhood: 'Cidade Nova', city: 'Pindamonhangaba', state: 'SP' },
-    '12414': { neighborhood: 'Mombaça', city: 'Pindamonhangaba', state: 'SP' },
-    '12415': { neighborhood: 'Castolira', city: 'Pindamonhangaba', state: 'SP' },
-    '12420': { neighborhood: 'Bosque da Princesa', city: 'Pindamonhangaba', state: 'SP' },
-    '12421': { neighborhood: 'Araretama', city: 'Pindamonhangaba', state: 'SP' },
-    '12422': { neighborhood: 'Feital', city: 'Pindamonhangaba', state: 'SP' },
-    '12423': { neighborhood: 'Araretama', city: 'Pindamonhangaba', state: 'SP' },
-    '12424': { neighborhood: 'Cidade Nova', city: 'Pindamonhangaba', state: 'SP' },
-    '12425': { neighborhood: 'Feital', city: 'Pindamonhangaba', state: 'SP' },
-    '12440': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
-    '12441': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
-    '12442': { neighborhood: 'Vale das Acácias', city: 'Pindamonhangaba', state: 'SP' },
-    '12443': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
-    '12444': { neighborhood: 'Vale das Acácias', city: 'Pindamonhangaba', state: 'SP' },
-    '12445': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
-    '12446': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
-  };
+  function toPublicZoneQuote(zone) {
+    if (!zone) return null;
+    return {
+      id: zone.id,
+      name: zone.name,
+      fee: Math.max(0, Number(zone.fee) || 0),
+      extraMinutes: Math.max(0, Number(zone.extraMinutes) || 0),
+    };
+  }
 
   function prefixForSlug(slug) {
     if (slug === 'lu-burguers') return 'LB';
@@ -302,29 +286,64 @@
     getMode: () => mode,
     compressImageFileToDataUrl,
 
-    async lookupCep(rawCep) {
+    async lookupCep(rawCep, slug) {
       const digits = M.normalizeBrCep(rawCep);
       if (digits.length !== 8) {
         throw new Error('Informe um CEP válido com 8 dígitos.');
       }
       if (mode === 'api') {
-        return apiFetch(`api/cep/${digits}`);
+        const qs = slug ? `?store=${encodeURIComponent(slug)}` : '';
+        return apiFetch(`api/cep/${digits}${qs}`);
       }
-      const entry = STATIC_PINDA_CEP_TABLE[digits.slice(0, 5)];
-      if (!entry) {
+      const hood = M.PINDA_CEP_PREFIX_MAP?.[digits.slice(0, 5)];
+      if (!hood) {
         throw new Error('CEP não localizado offline. Preencha o endereço manualmente.');
       }
       const info = {
         cep: M.formatBrCep(digits),
         street: '',
-        neighborhood: entry.neighborhood,
-        city: entry.city,
-        state: entry.state,
+        neighborhood: hood,
+        city: 'Pindamonhangaba',
+        state: 'SP',
         complement: '',
         offline: true,
       };
       info.formatted = M.composeAddressFromCep(info, '', '');
+      if (slug) {
+        const db = loadStaticDb();
+        const store = db.stores.find((s) => s.slug === slug);
+        if (store) {
+          const storeZones = db.zones.filter((z) => z.storeId === store.id);
+          const matched = M.resolveDeliveryZoneForAddress(storeZones, info, {
+            allowFallback: true,
+          });
+          info.deliveryZone = toPublicZoneQuote(matched);
+        }
+      }
       return info;
+    },
+
+    async quoteDelivery(slug, { address, cep } = {}) {
+      if (mode === 'api') {
+        return apiFetch(`api/stores/${encodeURIComponent(slug)}/delivery-quote`, {
+          method: 'POST',
+          body: JSON.stringify({ address: address || '', cep: cep || '' }),
+        });
+      }
+      const cleanAddr = String(address || '').trim();
+      const cepDigits = M.normalizeBrCep(cep);
+      if (cleanAddr.length < 3 && cepDigits.length !== 8) {
+        return { deliveryZone: null };
+      }
+      const db = loadStaticDb();
+      const store = findStoreOrThrow(db, slug);
+      const storeZones = db.zones.filter((z) => z.storeId === store.id);
+      const matched = M.resolveDeliveryZoneForAddress(
+        storeZones,
+        { address: cleanAddr, cep: cepDigits },
+        { allowFallback: cepDigits.length === 8 || cleanAddr.length >= 5 }
+      );
+      return { deliveryZone: toPublicZoneQuote(matched) };
     },
 
     async listPublicStores() {
@@ -350,12 +369,25 @@
       const db = loadStaticDb();
       const store = findStoreOrThrow(db, slug);
       const products = db.products.filter((p) => p.storeId === store.id);
+      const storeZones = db.zones
+        .filter((z) => z.storeId === store.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const activeZones = storeZones.filter((z) => z.active !== false);
+      const decorated = decorateStoreWithPrep(store, products);
+      decorated.minDeliveryFee = activeZones.length
+        ? Math.min(...activeZones.map((z) => Math.max(0, Number(z.fee) || 0)))
+        : Math.max(0, Number(store.deliveryFee) || 0);
+      const auth = staticGetAuthUser(db);
+      const isMgr =
+        auth &&
+        (auth.role === 'platform_admin' ||
+          (auth.role === 'store_owner' && auth.storeId === store.id));
       return {
-        store: decorateStoreWithPrep(store, products),
+        store: decorated,
         categories: db.categories.filter((c) => c.storeId === store.id).sort((a, b) => a.sortOrder - b.sortOrder),
         products: products.sort((a, b) => a.sortOrder - b.sortOrder),
         addons: db.addons.filter((a) => a.storeId === store.id).sort((a, b) => a.sortOrder - b.sortOrder),
-        zones: db.zones.filter((z) => z.storeId === store.id).sort((a, b) => a.sortOrder - b.sortOrder),
+        zones: isMgr ? storeZones : [],
         photos: db.photos.filter((p) => p.storeId === store.id).sort((a, b) => a.sortOrder - b.sortOrder),
       };
     },
