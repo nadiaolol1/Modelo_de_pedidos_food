@@ -420,4 +420,42 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
       fs.rmSync(prodTmp, { recursive: true, force: true });
     }
   });
+
+  await t.test('test_deploy_configs_and_storage_proxy_safety', async () => {
+    const dockerfilePath = path.join(ROOT, 'Dockerfile');
+    const renderPath = path.join(ROOT, 'render.yaml');
+    const deployDocPath = path.join(ROOT, 'DEPLOY.md');
+    assert.ok(fs.existsSync(dockerfilePath), 'Dockerfile must exist');
+    assert.ok(fs.existsSync(renderPath), 'render.yaml must exist');
+    assert.ok(fs.existsSync(deployDocPath), 'DEPLOY.md must exist');
+
+    const dockerfile = fs.readFileSync(dockerfilePath, 'utf8');
+    assert.ok(/USER\s+node/i.test(dockerfile), 'Dockerfile must run as non-root node user');
+    assert.ok(/HEALTHCHECK/i.test(dockerfile), 'Dockerfile must define HEALTHCHECK');
+
+    const renderYaml = fs.readFileSync(renderPath, 'utf8');
+    assert.ok(renderYaml.includes('healthCheckPath: /api/health'));
+    assert.ok(renderYaml.includes('value: supabase'));
+    assert.ok(renderYaml.includes('generateValue: true'));
+    assert.ok(renderYaml.includes('sync: false'));
+
+    for (const [name, content] of [
+      ['Dockerfile', dockerfile],
+      ['render.yaml', renderYaml],
+      ['DEPLOY.md', fs.readFileSync(deployDocPath, 'utf8')],
+    ]) {
+      assert.equal(/sb_publishable_[A-Za-z0-9_-]{12,}/.test(content), false, `Real key in ${name}`);
+      assert.equal(/sb_secret_[A-Za-z0-9_-]{12,}/.test(content), false, `Real secret in ${name}`);
+      assert.equal(/qhadsyigupjjgwscrkcm/.test(content), false, `Project ref in ${name}`);
+    }
+
+    const supa = require('../supabase-client.js');
+    assert.equal(typeof supa.uploadToSupabaseStorage, 'function');
+    assert.equal(typeof supa.downloadFromSupabaseStorage, 'function');
+    await assert.rejects(() => supa.downloadFromSupabaseStorage('../secret.env'), /inválido/i);
+    await assert.rejects(
+      () => supa.uploadToSupabaseStorage('../../evil.png', Buffer.from('x'), 'image/png'),
+      /inválido/i
+    );
+  });
 });

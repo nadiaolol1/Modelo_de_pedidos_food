@@ -39,6 +39,10 @@ npm test
 
 Acesse **http://127.0.0.1:8080** no navegador.
 
+## Deploy Online com Banco Supabase Real
+
+Para publicar o link público HTTPS salvando todos os pedidos, cadastros, mensagens e fotos diretamente no **Supabase** (sem expor chaves ou APIs), siga o guia passo a passo em [DEPLOY.md](DEPLOY.md) (Render Blueprint gratuito + `Dockerfile` não-root + bucket privado `store-media`).
+
 ## Acesso Online (GitHub Pages)
 
 O repositório mantém compatibilidade com o modo estático do GitHub Pages para clientes (`https://nadiaolol1.github.io/Modelo_de_pedidos_food/`): cardápio, sacola, cálculo regional de frete e envio direto para o WhatsApp funcionam normalmente, enquanto o painel administrativo autenticado opera exclusivamente quando conectado ao servidor BFF.
