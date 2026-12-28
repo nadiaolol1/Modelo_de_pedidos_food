@@ -1,6 +1,8 @@
 const { createClient } = require('@supabase/supabase-js');
 const { createServerClient } = require('@supabase/ssr');
-const { parseCookies } = require('./security.js');
+const { parseCookies, assertSafePathParam } = require('./security.js');
+
+const MEDIA_BUCKET = 'store-media';
 
 function getSupabaseConfig() {
   const url = String(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
@@ -89,9 +91,43 @@ async function probeSupabaseReady() {
   }
 }
 
+async function uploadToSupabaseStorage(fileName, buffer, contentType) {
+  const safeName = assertSafePathParam(fileName, 'arquivo');
+  const client = createSupabaseAdminClient();
+  const { error } = await client.storage
+    .from(MEDIA_BUCKET)
+    .upload(safeName, buffer, {
+      contentType: contentType || 'application/octet-stream',
+      upsert: false,
+      cacheControl: '86400',
+    });
+  if (error) {
+    throw Object.assign(new Error('Não foi possível salvar a imagem no servidor.'), {
+      status: 500,
+    });
+  }
+  return { url: `uploads/${safeName}` };
+}
+
+async function downloadFromSupabaseStorage(fileName) {
+  const safeName = assertSafePathParam(fileName, 'arquivo');
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.storage
+    .from(MEDIA_BUCKET)
+    .download(safeName);
+  if (error || !data) return null;
+  const arr = await data.arrayBuffer();
+  return {
+    buffer: Buffer.from(arr),
+    contentType: data.type || 'application/octet-stream',
+  };
+}
+
 module.exports = {
   getSupabaseConfig,
   createSupabaseAdminClient,
   createSupabaseSSRClient,
   probeSupabaseReady,
+  uploadToSupabaseStorage,
+  downloadFromSupabaseStorage,
 };

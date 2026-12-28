@@ -7,7 +7,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { createDatabase } = require('./db.js');
 const { createSupabaseDatabase } = require('./supabase-db.js');
-const { probeSupabaseReady } = require('./supabase-client.js');
+const {
+  probeSupabaseReady,
+  uploadToSupabaseStorage,
+  downloadFromSupabaseStorage,
+} = require('./supabase-client.js');
 const { normalizeBrPhone } = require('./menu-data.js');
 const {
   SESSION_COOKIE_NAME,
@@ -32,7 +36,11 @@ const DEFAULT_UPLOADS_DIR = path.join(DEFAULT_DATA_DIR, 'uploads');
 const DEFAULT_LEGACY_ORDERS = path.join(DEFAULT_DATA_DIR, 'orders.json');
 const IMG_DIR = path.join(ROOT, 'img');
 
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST =
+  process.env.HOST ||
+  (process.env.NODE_ENV === 'production' || process.env.RENDER
+    ? '0.0.0.0'
+    : '127.0.0.1');
 const PORT = Number(process.env.PORT) || 8080;
 const MAX_JSON_BYTES = 128 * 1024;
 const MAX_UPLOAD_JSON_BYTES = 4 * 1024 * 1024;
@@ -61,12 +69,21 @@ const MIME_TYPES = {
 };
 
 function parseAllowedOrigins() {
+  const list = [];
   const raw = String(process.env.ALLOWED_ORIGINS || '').trim();
-  if (!raw) return [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  if (raw) {
+    for (const s of raw.split(',')) {
+      const clean = s.trim();
+      if (clean) list.push(clean);
+    }
+  } else {
+    list.push(`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`);
+  }
+  const renderUrl = String(process.env.RENDER_EXTERNAL_URL || '').trim();
+  if (/^https:\/\/[a-z0-9.-]+$/i.test(renderUrl) && !list.includes(renderUrl)) {
+    list.push(renderUrl);
+  }
+  return list;
 }
 
 function sendJson(res, status, payload, extraHeaders = {}) {
@@ -131,7 +148,7 @@ function detectImageTypeByMagic(buf) {
   return null;
 }
 
-function saveValidatedUpload(uploadsDir, dataUrl) {
+function validateUploadDataUrl(dataUrl) {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     throw Object.assign(new Error('Envie uma imagem PNG, JPG ou WEBP válida.'), { status: 400 });
   }
@@ -147,10 +164,19 @@ function saveValidatedUpload(uploadsDir, dataUrl) {
   if (!detected) {
     throw Object.assign(new Error('O arquivo enviado não é uma imagem válida.'), { status: 400 });
   }
-  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
   const fileName = `img_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${detected.ext}`;
-  fs.writeFileSync(path.join(uploadsDir, fileName), buffer);
-  return { url: `uploads/${fileName}`, mime: detected.mime, size: buffer.length };
+  return { fileName, buffer, mime: detected.mime, size: buffer.length };
+}
+
+async function saveValidatedUpload(uploadsDir, dataUrl, storageMode = 'local') {
+  const validated = validateUploadDataUrl(dataUrl);
+  if (storageMode === 'supabase') {
+    await uploadToSupabaseStorage(validated.fileName, validated.buffer, validated.mime);
+    return { url: `uploads/${validated.fileName}`, mime: validated.mime, size: validated.size };
+  }
+  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+  fs.writeFileSync(path.join(uploadsDir, validated.fileName), validated.buffer);
+  return { url: `uploads/${validated.fileName}`, mime: validated.mime, size: validated.size };
 }
 
 function streamFile(res, filePath, cacheControl) {
@@ -209,6 +235,7 @@ function isHttpsRequest(req) {
 
 function createServerFromRepo(repo, options = {}) {
   const uploadsDir = options.uploadsDir || DEFAULT_UPLOADS_DIR;
+  const storageMode = options.storageMode === 'supabase' ? 'supabase' : 'local';
   const allowedOrigins = options.allowedOrigins || parseAllowedOrigins();
   const rateLimitDisabled = Boolean(options.rateLimitDisabled);
   const demoEnabled =
@@ -220,7 +247,9 @@ function createServerFromRepo(repo, options = {}) {
   const writeLimiter = createRateLimiter({ windowMs: 60_000, max: 45 });
   const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 180 });
 
-  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+  if (storageMode === 'local' && !fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
 
   async function getAuthContext(req) {
     const { token, viaCookie } = extractSessionCredential(req);
@@ -268,7 +297,7 @@ function createServerFromRepo(repo, options = {}) {
     return user;
   }
 
-  function serveStatic(req, res, pathname) {
+  async function serveStatic(req, res, pathname) {
     if (ALLOWED_STATIC.has(pathname)) {
       return streamFile(res, ALLOWED_STATIC.get(pathname));
     }
@@ -282,11 +311,23 @@ function createServerFromRepo(repo, options = {}) {
       return streamFile(res, check.path, 'public, max-age=600');
     }
     if (pathname.startsWith('/uploads/')) {
-      const check = safeResolveSubdir(uploadsDir, pathname.slice('/uploads/'.length));
+      const rawName = pathname.slice('/uploads/'.length);
+      const check = safeResolveSubdir(uploadsDir, rawName);
       if (check.error) {
         return sendJson(res, check.error, {
           error: check.error === 403 ? 'Acesso negado.' : 'Caminho inválido.',
         });
+      }
+      if (storageMode === 'supabase') {
+        const fileName = decodeURIComponent(rawName);
+        const media = await downloadFromSupabaseStorage(fileName);
+        if (!media) return sendJson(res, 404, { error: 'Arquivo não encontrado.' });
+        res.writeHead(200, {
+          ...getSecurityHeaders(),
+          'Content-Type': media.contentType,
+          'Cache-Control': 'public, max-age=86400',
+        });
+        return res.end(media.buffer);
       }
       return streamFile(res, check.path, 'public, max-age=86400');
     }
@@ -554,7 +595,7 @@ function createServerFromRepo(repo, options = {}) {
           const actor = await requireStoreManager(req, res, store);
           if (!actor) return;
           const body = await readBody(req, MAX_UPLOAD_JSON_BYTES);
-          return sendJson(res, 201, saveValidatedUpload(uploadsDir, body.dataUrl));
+          return sendJson(res, 201, await saveValidatedUpload(uploadsDir, body.dataUrl, storageMode));
         }
 
         if (subPath === 'photos' && method === 'POST') {
@@ -562,7 +603,9 @@ function createServerFromRepo(repo, options = {}) {
           if (!actor) return;
           const body = await readBody(req, MAX_UPLOAD_JSON_BYTES);
           let photoUrl = body.url || '';
-          if (body.dataUrl) photoUrl = saveValidatedUpload(uploadsDir, body.dataUrl).url;
+          if (body.dataUrl) {
+            photoUrl = (await saveValidatedUpload(uploadsDir, body.dataUrl, storageMode)).url;
+          }
           return sendJson(res, 201, await repo.addStorePhoto(store.id, { url: photoUrl, caption: body.caption }, actor));
         }
 
@@ -795,7 +838,7 @@ function createServerFromRepo(repo, options = {}) {
       }
 
       if (method === 'GET' || method === 'HEAD') {
-        return serveStatic(req, res, pathname);
+        return await serveStatic(req, res, pathname);
       }
 
       return sendJson(res, 405, { error: 'Método não permitido.' });
@@ -827,8 +870,10 @@ function createApp(options = {}) {
 
 async function startServer() {
   const enginePref = String(process.env.DB_ENGINE || 'auto').toLowerCase();
+  const useSupabase =
+    enginePref === 'supabase' || (enginePref === 'auto' && (await probeSupabaseReady()));
   let repo;
-  if (enginePref === 'supabase' || (enginePref === 'auto' && (await probeSupabaseReady()))) {
+  if (useSupabase) {
     repo = await createSupabaseDatabase({ sessionSecret: process.env.SESSION_SECRET });
   } else {
     repo = createDatabase({
@@ -837,10 +882,23 @@ async function startServer() {
       sessionSecret: process.env.SESSION_SECRET,
     });
   }
-  const { server } = createServerFromRepo(repo, { uploadsDir: DEFAULT_UPLOADS_DIR });
+  const { server } = createServerFromRepo(repo, {
+    uploadsDir: DEFAULT_UPLOADS_DIR,
+    storageMode: useSupabase ? 'supabase' : 'local',
+  });
   server.listen(PORT, HOST, () => {
     console.log(`Lu Burguers servidor ativo em http://${HOST}:${PORT}`);
   });
+
+  const shutdown = () => {
+    server.close(() => {
+      if (repo && typeof repo.close === 'function') repo.close();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 if (require.main === module) {

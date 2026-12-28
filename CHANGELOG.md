@@ -8,6 +8,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ### Adicionado
 
+- **Deploy gratuito em produção (Render + Docker + Supabase Storage):** adicionados `Dockerfile` (Node 24 Alpine, usuário não-root `node`, `HEALTHCHECK` em `/api/health`), `render.yaml` (Blueprint sem chaves reais, `SESSION_SECRET` autogerado, variáveis secretas com `sync: false`) e guia completo em `DEPLOY.md`.
+- **Proxy seguro de imagens no Supabase Storage (`supabase-client.js`, `server.js`):** quando conectado ao Supabase, uploads e leituras de `/uploads/<arquivo>` passam pelo bucket privado `store-media` via servidor BFF, mantendo zero URLs ou chaves do Supabase expostas ao navegador.
 - **Modo teste com 1 toque (`Usar como Usuário` / `Usar como Loja`):** alternância rápida na barra lateral desktop, em **Perfil** e na tela **Entrar**, protegida via `POST /api/auth/demo` (cookie `HttpOnly; SameSite=Strict`, rotação/revogação da sessão anterior, proteção CSRF, rate limit, bloqueio `403` para `platform_admin` e desativação automática em produção). No GitHub Pages (`?mode=static`), permite testar o **Painel da Loja** em sandbox local no próprio dispositivo sem senhas embutidas.
 
 ## [2.0.0] - 2026-12-27
