@@ -527,4 +527,89 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     assert.equal(orders.status, 200);
     assert.ok(Array.isArray(orders.json));
   });
+
+  await t.test('9. Consulta de CEP pelo BFF, cache e detecção automática de região', async () => {
+    const cepTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lu-cep-test-'));
+    const calls = [];
+    const mockLookup = async (cleanCep) => {
+      calls.push(cleanCep);
+      if (cleanCep === '12400010') {
+        return {
+          cep: '12400-010',
+          street: 'Praça Monsenhor Marcondes',
+          neighborhood: 'Centro',
+          city: 'Pindamonhangaba',
+          state: 'SP',
+          complement: '',
+        };
+      }
+      if (cleanCep === '12440010') {
+        return {
+          cep: '12440-010',
+          street: 'Avenida das Palmeiras',
+          neighborhood: 'Moreira César',
+          city: 'Pindamonhangaba',
+          state: 'SP',
+          complement: '',
+        };
+      }
+      return null;
+    };
+    const cepApp = createApp({
+      dbPath: path.join(cepTmp, 'cep.db'),
+      uploadsDir: path.join(cepTmp, 'uploads'),
+      legacyOrdersPath: null,
+      sessionSecret: testSecret,
+      rateLimitDisabled: true,
+      cepLookup: mockLookup,
+    });
+    await new Promise((resolve) => cepApp.server.listen(0, '127.0.0.1', resolve));
+    const cepBase = `http://127.0.0.1:${cepApp.server.address().port}`;
+    try {
+      const ok1 = await jsonReq(cepBase, 'GET', '/api/cep/12400-010');
+      assert.equal(ok1.status, 200);
+      assert.equal(ok1.json.cep, '12400-010');
+      assert.equal(ok1.json.neighborhood, 'Centro');
+      assert.equal(ok1.json.city, 'Pindamonhangaba');
+      assert.equal(ok1.json.state, 'SP');
+      assert.match(ok1.json.formatted, /Praça Monsenhor Marcondes/);
+      assert.equal(calls.length, 1);
+
+      // Second lookup must hit cache
+      const ok2 = await jsonReq(cepBase, 'GET', '/api/cep/12400010');
+      assert.equal(ok2.status, 200);
+      assert.equal(ok2.json.cep, '12400-010');
+      assert.equal(calls.length, 1, 'Repeated CEP lookup should be served from cache');
+
+      const okMc = await jsonReq(cepBase, 'GET', '/api/cep/12440-010');
+      assert.equal(okMc.status, 200);
+
+      // Invalid formats rejected with 400
+      for (const bad of ['12345', 'abcdefgh', '12400-01a']) {
+        const r = await jsonReq(cepBase, 'GET', `/api/cep/${bad}`);
+        assert.equal(r.status, 400, `Expected 400 for invalid CEP: ${bad}`);
+      }
+
+      // Unknown valid CEP returns 404
+      const missing = await jsonReq(cepBase, 'GET', '/api/cep/99999-999');
+      assert.equal(missing.status, 404);
+
+      // Verify matchDeliveryZoneByAddress for Centro and Moreira César
+      const zCentro = M.matchDeliveryZoneByAddress(M.DEFAULT_DELIVERY_ZONES, ok1.json);
+      assert.equal(zCentro?.id, 'centro');
+      const zMc = M.matchDeliveryZoneByAddress(M.DEFAULT_DELIVERY_ZONES, okMc.json);
+      assert.equal(zMc?.id, 'moreira-cesar');
+
+      // Verify composeAddressFromCep includes number and complement cleanly
+      const composed = M.composeAddressFromCep(ok1.json, '120', 'Apto 4');
+      assert.equal(
+        composed,
+        'Praça Monsenhor Marcondes, 120 (Apto 4) - Centro, Pindamonhangaba - SP (CEP 12400-010)'
+      );
+    } finally {
+      await new Promise((resolve) => cepApp.server.close(resolve));
+      cepApp.repo.close();
+      fs.rmSync(cepTmp, { recursive: true, force: true });
+    }
+  });
 });

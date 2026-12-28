@@ -807,6 +807,90 @@
     return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
   }
 
+  function normalizeBrCep(raw) {
+    return digitsOnly(raw).slice(0, 8);
+  }
+
+  function formatBrCep(raw) {
+    const d = normalizeBrCep(raw);
+    if (!d) return '';
+    if (d.length <= 5) return d;
+    return `${d.slice(0, 5)}-${d.slice(5)}`;
+  }
+
+  function normalizeLookupText(val) {
+    return String(val || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function composeAddressFromCep(info, number, complement) {
+    if (!info || typeof info !== 'object') return '';
+    const street = sanitizeText(info.street, 120);
+    const num = sanitizeText(number, 20);
+    const comp = sanitizeText(
+      complement !== undefined ? complement : info.complement,
+      60
+    );
+    const neighborhood = sanitizeText(info.neighborhood, 80);
+    const city = sanitizeText(info.city, 80);
+    const state = sanitizeText(info.state, 2).toUpperCase();
+    const cep = formatBrCep(info.cep);
+
+    const parts = [];
+    if (street) {
+      let streetLine = street;
+      if (num) streetLine += `, ${num}`;
+      if (comp) streetLine += ` (${comp})`;
+      parts.push(streetLine);
+    } else if (num || comp) {
+      parts.push([num, comp ? `(${comp})` : ''].filter(Boolean).join(' '));
+    }
+
+    const cityState = city && state ? `${city} - ${state}` : city || state;
+    const regionLine = [neighborhood, cityState].filter(Boolean).join(', ');
+    if (regionLine) parts.push(regionLine);
+
+    let out = parts.join(' - ');
+    if (cep) out = out ? `${out} (CEP ${cep})` : `CEP ${cep}`;
+    return out.slice(0, 220);
+  }
+
+  function matchDeliveryZoneByAddress(zones, addrInfo) {
+    const list = Array.isArray(zones)
+      ? zones.filter((z) => z && z.active !== false)
+      : [];
+    const target = normalizeLookupText(addrInfo?.neighborhood);
+    if (!list.length || !target) return null;
+
+    for (const z of list) {
+      const tokens = String(z.neighborhoods || '')
+        .split(/[,;/]+/)
+        .map(normalizeLookupText)
+        .filter(Boolean);
+      const nameParts = String(z.name || '')
+        .split(/[/,;-]+/)
+        .map(normalizeLookupText)
+        .filter(Boolean);
+      const nameNorm = normalizeLookupText(z.name);
+      const candidates = [...tokens, ...nameParts, nameNorm].filter(
+        (c) => c.length >= 3
+      );
+      if (
+        candidates.some(
+          (c) => c === target || target.includes(c) || c.includes(target)
+        )
+      ) {
+        return z;
+      }
+    }
+    return null;
+  }
+
   function sanitizeText(val, maxLen) {
     return String(val == null ? '' : val)
       .trim()
@@ -1360,6 +1444,10 @@
     digitsOnly,
     normalizeBrPhone,
     formatBrPhone,
+    normalizeBrCep,
+    formatBrCep,
+    composeAddressFromCep,
+    matchDeliveryZoneByAddress,
     sanitizeText,
     slugify,
     isSafeImageUrl,

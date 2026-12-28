@@ -264,6 +264,32 @@
     });
   }
 
+  const STATIC_PINDA_CEP_TABLE = {
+    '12400': { neighborhood: 'Centro', city: 'Pindamonhangaba', state: 'SP' },
+    '12401': { neighborhood: 'Santana', city: 'Pindamonhangaba', state: 'SP' },
+    '12402': { neighborhood: 'Alto do Cardoso', city: 'Pindamonhangaba', state: 'SP' },
+    '12403': { neighborhood: 'Boa Vista', city: 'Pindamonhangaba', state: 'SP' },
+    '12405': { neighborhood: 'São Benedito', city: 'Pindamonhangaba', state: 'SP' },
+    '12410': { neighborhood: 'Centro', city: 'Pindamonhangaba', state: 'SP' },
+    '12411': { neighborhood: 'Crispim', city: 'Pindamonhangaba', state: 'SP' },
+    '12412': { neighborhood: 'Cidade Nova', city: 'Pindamonhangaba', state: 'SP' },
+    '12414': { neighborhood: 'Mombaça', city: 'Pindamonhangaba', state: 'SP' },
+    '12415': { neighborhood: 'Castolira', city: 'Pindamonhangaba', state: 'SP' },
+    '12420': { neighborhood: 'Bosque da Princesa', city: 'Pindamonhangaba', state: 'SP' },
+    '12421': { neighborhood: 'Araretama', city: 'Pindamonhangaba', state: 'SP' },
+    '12422': { neighborhood: 'Feital', city: 'Pindamonhangaba', state: 'SP' },
+    '12423': { neighborhood: 'Araretama', city: 'Pindamonhangaba', state: 'SP' },
+    '12424': { neighborhood: 'Cidade Nova', city: 'Pindamonhangaba', state: 'SP' },
+    '12425': { neighborhood: 'Feital', city: 'Pindamonhangaba', state: 'SP' },
+    '12440': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
+    '12441': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
+    '12442': { neighborhood: 'Vale das Acácias', city: 'Pindamonhangaba', state: 'SP' },
+    '12443': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
+    '12444': { neighborhood: 'Vale das Acácias', city: 'Pindamonhangaba', state: 'SP' },
+    '12445': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
+    '12446': { neighborhood: 'Moreira César', city: 'Pindamonhangaba', state: 'SP' },
+  };
+
   function prefixForSlug(slug) {
     if (slug === 'lu-burguers') return 'LB';
     const parts = String(slug || 'st').split('-').filter(Boolean);
@@ -275,6 +301,31 @@
     detectMode,
     getMode: () => mode,
     compressImageFileToDataUrl,
+
+    async lookupCep(rawCep) {
+      const digits = M.normalizeBrCep(rawCep);
+      if (digits.length !== 8) {
+        throw new Error('Informe um CEP válido com 8 dígitos.');
+      }
+      if (mode === 'api') {
+        return apiFetch(`api/cep/${digits}`);
+      }
+      const entry = STATIC_PINDA_CEP_TABLE[digits.slice(0, 5)];
+      if (!entry) {
+        throw new Error('CEP não localizado offline. Preencha o endereço manualmente.');
+      }
+      const info = {
+        cep: M.formatBrCep(digits),
+        street: '',
+        neighborhood: entry.neighborhood,
+        city: entry.city,
+        state: entry.state,
+        complement: '',
+        offline: true,
+      };
+      info.formatted = M.composeAddressFromCep(info, '', '');
+      return info;
+    },
 
     async listPublicStores() {
       if (mode === 'api') return apiFetch('api/stores');
