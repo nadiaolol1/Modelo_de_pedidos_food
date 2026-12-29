@@ -1841,32 +1841,20 @@
   }
 
   function renderDemoProfileCard() {
-    if (!state.demoEnabled) return '';
-    return `
-      <div class="demo-switch-card">
-        <h3>Modo teste</h3>
-        <p>Alterne com um toque entre a visão de cliente e o painel da loja.</p>
-        <div class="ios-segmented full" style="margin:0">
-          <button type="button" class="ios-seg-btn ${state.user?.role === 'customer' ? 'active' : ''}" data-demo-role="customer">Usar como Usuário</button>
-          <button type="button" class="ios-seg-btn ${state.user?.role === 'store_owner' ? 'active' : ''}" data-demo-role="store_owner">Usar como Loja</button>
-        </div>
-      </div>
-    `;
+    return '';
   }
 
   function renderProfileView() {
     const el = document.getElementById('profileBody');
-    if (!state.user) {
+    if (!state.user || state.user.role === 'customer') {
       el.innerHTML = `
         <div class="profile-card">
-          <h2 style="margin:0;font-size:20px">Você não entrou ainda</h2>
-          <p style="margin:0;color:var(--muted);font-size:13.5px">Entre como cliente para salvar seus dados ou acesse o painel da loja e gestão.</p>
+          <h2 style="margin:0;font-size:20px">Acesso restrito à Loja</h2>
+          <p style="margin:0;color:var(--muted);font-size:13.5px">Clientes não precisam de cadastro: basta escolher os lanches no cardápio e informar o telefone na sacola.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button type="button" class="btn-primary" id="profileGoCustomerAuth">Entrar como Cliente</button>
-            <button type="button" class="btn-secondary" id="profileGoStaffAuth">Acesso Loja / Gestão</button>
+            <button type="button" class="btn-primary" id="profileGoStaffAuth">Acesso da Loja</button>
           </div>
         </div>
-        ${renderDemoProfileCard()}
       `;
       return;
     }
@@ -3264,31 +3252,6 @@
       state.authStep = 'phone';
       return renderAuthView();
     }
-    const demoBtn = e.target.closest('[data-demo-role]');
-    if (demoBtn) {
-      const role = demoBtn.dataset.demoRole;
-      try {
-        const res = await API.enterDemoRole(role, state.activeSlug);
-        state.user = res.user;
-        state.userStoreSlug = res.storeSlug || state.activeSlug;
-        state.activeChatPhone = '';
-        state.activeChatName = '';
-        await loadBootstrap(res.storeSlug || state.activeSlug);
-        await Promise.all([loadOrders(), loadChatData()]);
-        renderBadges();
-        if (role === 'store_owner') {
-          state.storeTab = 'orders';
-          showToast('Modo teste: utilizando como Loja');
-          switchView('storePanel');
-        } else {
-          showToast('Modo teste: utilizando como Usuário');
-          switchView('menu');
-        }
-      } catch (err) {
-        showToast(err.message || 'Não foi possível ativar o modo teste.');
-      }
-      return;
-    }
 
     if (e.target.id === 'logoutBtn') {
       await API.logout();
@@ -3863,7 +3826,8 @@
   document.getElementById('floatingBagBar').addEventListener('click', openBagDrawer);
   document.getElementById('bagDrawerClose').addEventListener('click', closeBagDrawer);
   document.getElementById('accountBtn').addEventListener('click', () => {
-    switchView(state.user ? 'profile' : 'auth');
+    const isStaff = state.user && (state.user.role === 'store_owner' || state.user.role === 'platform_admin');
+    switchView(isStaff ? 'profile' : 'auth');
   });
   document.getElementById('authCloseBtn').addEventListener('click', () => {
     switchView(state.prevView === 'auth' ? 'menu' : state.prevView);
