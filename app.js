@@ -2736,16 +2736,7 @@
   }
 
   function renderAuthDemoBox() {
-    if (!state.demoEnabled) return '';
-    return `
-      <div class="auth-demo-box">
-        <span class="auth-demo-label">Testar rapidamente</span>
-        <div class="ios-segmented full" style="margin:0">
-          <button type="button" class="ios-seg-btn" data-demo-role="customer">Usar como Usuário</button>
-          <button type="button" class="ios-seg-btn" data-demo-role="store_owner">Usar como Loja</button>
-        </div>
-      </div>
-    `;
+    return '';
   }
 
   async function loadStoreCustomers(q = '') {
@@ -3981,7 +3972,7 @@
       const me = await API.getMe();
       state.user = me.user || null;
       state.userStoreSlug = me.storeSlug || null;
-      state.demoEnabled = Boolean(me.demoEnabled);
+      state.demoEnabled = false;
     } catch {
       state.user = null;
       state.demoEnabled = false;
