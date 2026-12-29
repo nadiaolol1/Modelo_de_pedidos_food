@@ -9,7 +9,7 @@
   <title>Lu Burguers — Pedidos</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@600;700&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -77,14 +77,6 @@
           </svg>
           <span>Plataforma</span>
         </button>
-
-        <button type="button" class="nav-item mobile-view-btn" id="btnMobileView" aria-label="Visualizar versão mobile">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="7" y="2" width="10" height="20" rx="3"/>
-            <line x1="10.5" y1="18" x2="13.5" y2="18"/>
-          </svg>
-          <span>Ver Mobile</span>
-        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -113,8 +105,8 @@
             </svg>
           </span>
           <span class="account-meta">
-            <span class="account-title" id="accountTitle">Entrar</span>
-            <span class="account-sub" id="accountSub">Cliente, loja ou gestão</span>
+            <span class="account-title" id="accountTitle">Acesso da Loja</span>
+            <span class="account-sub" id="accountSub">Entrar no painel</span>
           </span>
         </button>
       </div>
@@ -125,7 +117,21 @@
       <!-- View 1: Cardápio (Clean iOS Aesthetic + Lu Burguers Palette) -->
       <section id="viewMenu" class="view-panel">
         <div class="store-banner" id="storeBanner">
-          <span class="banner-badge" id="bannerBadge">Desde 2001 · Pindamonhangaba</span>
+          <button type="button" class="top-mobile-btn mobile-view-btn" id="btnMobileView" aria-label="Visualizar versão mobile">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="7" y="2" width="10" height="20" rx="3"/>
+              <line x1="10.5" y1="18" x2="13.5" y2="18"/>
+            </svg>
+            <span>Versão Mobile</span>
+          </button>
+          <div class="hero-inner">
+            <div class="hero-copy">
+              <span class="banner-badge" id="bannerBadge">Desde 2001 · Pindamonhangaba</span>
+              <h2 class="hero-headline">LU <span>BURGUERS</span></h2>
+              <p class="hero-slogan">O sabor que você já conhece, agora a um clique de distância!</p>
+            </div>
+            <img src="img/burger_solo.png" alt="Hambúrguer artesanal Lu Burguers" class="banner-burger">
+          </div>
         </div>
 
         <div class="content-wrap">
@@ -273,6 +279,8 @@
           </div>
           <div class="ios-segmented scroll-x" id="storePanelTabs" role="tablist">
             <button type="button" class="ios-seg-btn active" data-store-tab="orders">Pedidos</button>
+            <button type="button" class="ios-seg-btn" data-store-tab="customers">Clientes</button>
+            <button type="button" class="ios-seg-btn" data-store-tab="analytics">Análise &amp; Ganhos</button>
             <button type="button" class="ios-seg-btn" data-store-tab="catalog">Cardápio</button>
             <button type="button" class="ios-seg-btn" data-store-tab="zones">Frete</button>
             <button type="button" class="ios-seg-btn" data-store-tab="messages">Mensagens <span class="seg-dot hidden" id="storeChatDot">0</span></button>

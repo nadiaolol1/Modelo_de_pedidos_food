@@ -51,6 +51,14 @@
     storeTab: 'orders',
     platformTab: 'overview',
     storeOrderFilter: 'all',
+    storeOrderPhoneFilter: '',
+    storeOrderSearch: '',
+    storeCustomers: [],
+    storeCustomerSearch: '',
+    storeAnalytics: null,
+    storeAnalyticsRange: 'all',
+    storeAnalyticsFrom: '',
+    storeAnalyticsTo: '',
     catalogSearch: '',
     catalogCategory: 'all',
     catsManageOpen: false,
@@ -65,7 +73,7 @@
     pendingCancelOrderId: '',
     pendingDeleteProdId: '',
     pendingDeleteZoneId: '',
-    authTab: 'customer',
+    authTab: 'staff',
     authStep: 'phone',
     authPhoneDraft: '',
     modalItem: null,
@@ -472,24 +480,22 @@
       }
     }
 
-    // Account footer
+    // Account footer (sem cadastro de cliente: apenas acesso administrativo da loja)
     const accTitle = document.getElementById('accountTitle');
     const accSub = document.getElementById('accountSub');
     const accAvatar = document.getElementById('accountAvatar');
-    if (state.user) {
-      accTitle.textContent = state.user.name || 'Minha conta';
+    if (state.user && (state.user.role === 'store_owner' || state.user.role === 'platform_admin')) {
+      accTitle.textContent = state.user.name || 'Lu Burguers';
       accSub.textContent =
         state.user.role === 'platform_admin'
           ? 'Gestão da Plataforma'
-          : state.user.role === 'store_owner'
-            ? 'Responsável da Loja'
-            : '+55 ' + M.formatBrPhone(state.user.phone);
-      accAvatar.textContent = (state.user.name || 'U').trim().charAt(0).toUpperCase();
+          : 'Painel da Loja';
+      accAvatar.textContent = (state.user.name || 'L').trim().charAt(0).toUpperCase();
     } else {
-      accTitle.textContent = 'Entrar';
-      accSub.textContent = 'Cliente, loja ou gestão';
+      accTitle.textContent = 'Acesso da Loja';
+      accSub.textContent = 'Entrar no painel';
       accAvatar.innerHTML =
-        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/></svg>';
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
     }
   }
 
@@ -1571,6 +1577,17 @@
       )
       .join('');
 
+    const motoboySummary = [
+      `Pedido ${order.code}`,
+      `Cliente: ${order.customer?.name || ''}`,
+      `Tel: +55 ${M.formatBrPhone(order.customer?.phone || '')}`,
+      order.deliveryMode === 'entrega'
+        ? `Endereço: ${order.address}${order.deliveryZoneName ? ` (${order.deliveryZoneName})` : ''}`
+        : 'Retirada na loja',
+      `Pagamento: ${payLabel}`,
+      `Total: ${M.formatBRL(order.total)}`,
+    ].join(' | ');
+
     const actions = isStoreView
       ? `
         <div class="order-actions">
@@ -1580,6 +1597,7 @@
           ${order.status === 'saiu' ? `<button type="button" class="btn-primary btn-sm" data-set-status="${escapeHtml(order.id)}|concluido">Concluir</button>` : ''}
           ${order.status !== 'cancelado' && order.status !== 'concluido' ? `<button type="button" class="btn-danger-soft btn-sm" data-set-status="${escapeHtml(order.id)}|cancelado">Cancelar</button>` : ''}
           ${order.whatsapp?.storeToCustomerUrl ? `<a class="btn-wa btn-sm" href="${escapeHtml(order.whatsapp.storeToCustomerUrl)}" target="_blank" rel="noopener noreferrer">WhatsApp cliente</a>` : ''}
+          <button type="button" class="btn-secondary btn-sm" data-copy-text="${escapeHtml(motoboySummary)}">📋 Motoboy</button>
           <button type="button" class="btn-secondary btn-sm" data-open-thread="${escapeHtml(order.customer?.phone || '')}|${escapeHtml(order.customer?.name || 'Cliente')}">Chat</button>
           <button type="button" class="btn-secondary btn-sm" data-copy-text="${escapeHtml(order.whatsapp?.confirmationText || '')}">Copiar msg</button>
           <button type="button" class="btn-secondary btn-sm" data-delete-order="${escapeHtml(order.id)}">${state.pendingDeleteOrderId === order.id ? 'Confirmar?' : 'Excluir'}</button>
@@ -1605,7 +1623,7 @@
         ${renderTimeline(order.status)}
         <div class="order-customer">
           <span><strong>Cliente:</strong> ${escapeHtml(order.customer?.name || '')}</span>
-          <span><strong>WhatsApp:</strong> +55 ${escapeHtml(M.formatBrPhone(order.customer?.phone || ''))}</span>
+          <span><strong>Telefone:</strong> <a href="tel:+55${escapeHtml(M.normalizeBrPhone(order.customer?.phone || ''))}" style="color:var(--brand-text);font-weight:700">+55 ${escapeHtml(M.formatBrPhone(order.customer?.phone || ''))}</a></span>
           <span><strong>Pagamento:</strong> ${escapeHtml(payLabel)}</span>
           ${order.deliveryMode === 'entrega' ? `<span><strong>Endereço:</strong> ${escapeHtml(order.address)}</span>` : ''}
           ${order.etaMinutes ? `<span><strong>Previsão:</strong> ${escapeHtml(order.etaMinutes)} min</span>` : ''}
@@ -1927,10 +1945,23 @@
       const prep = state.orders.filter((o) => ['confirmado', 'preparando', 'saiu'].includes(o.status)).length;
       const done = state.orders.filter((o) => o.status === 'concluido').length;
       const rev = state.orders.filter((o) => o.status !== 'cancelado').reduce((s, o) => s + (Number(o.total) || 0), 0);
-      const filtered =
-        state.storeOrderFilter === 'all'
-          ? state.orders
-          : state.orders.filter((o) => o.status === state.storeOrderFilter);
+      const qTerm = state.storeOrderSearch.trim().toLowerCase();
+      const qDigits = M.normalizeBrPhone(qTerm);
+      const phoneFilter = M.normalizeBrPhone(state.storeOrderPhoneFilter);
+      const filtered = state.orders.filter((o) => {
+        if (state.storeOrderFilter !== 'all' && o.status !== state.storeOrderFilter) return false;
+        if (phoneFilter && M.normalizeBrPhone(o.customer?.phone) !== phoneFilter) return false;
+        if (qTerm) {
+          const nameOk = (o.customer?.name || '').toLowerCase().includes(qTerm);
+          const codeOk = (o.code || '').toLowerCase().includes(qTerm);
+          const addrOk = (o.address || '').toLowerCase().includes(qTerm);
+          const phoneOk = qDigits
+            ? M.normalizeBrPhone(o.customer?.phone || '').includes(qDigits)
+            : (o.customer?.phone || '').includes(qTerm);
+          if (!nameOk && !codeOk && !addrOk && !phoneOk) return false;
+        }
+        return true;
+      });
 
       body.innerHTML = `
         <div class="kpi-grid">
@@ -1938,6 +1969,13 @@
           <div class="kpi-card"><div class="kpi-label">Em andamento</div><div class="kpi-value">${prep}</div></div>
           <div class="kpi-card"><div class="kpi-label">Concluídos</div><div class="kpi-value">${done}</div></div>
           <div class="kpi-card"><div class="kpi-label">Faturamento</div><div class="kpi-value accent">${escapeHtml(M.formatBRL(rev))}</div></div>
+        </div>
+        <div class="catalog-toolbar" style="margin-bottom:10px">
+          <div class="search-box" style="flex:1;width:auto">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            <input type="search" id="storeOrderSearchInput" placeholder="Buscar por telefone, nome, código ou endereço..." value="${escapeHtml(state.storeOrderSearch)}">
+          </div>
+          ${phoneFilter ? `<button type="button" class="btn-secondary btn-sm" id="clearStorePhoneFilterBtn">Telefone: +55 ${escapeHtml(M.formatBrPhone(phoneFilter))} ✕</button>` : ''}
         </div>
         <div class="filter-row">
           ${[
@@ -1955,8 +1993,165 @@
         ${
           filtered.length
             ? `<div class="orders-list">${filtered.map((o) => renderOrderCard(o, true)).join('')}</div>`
-            : `<div class="empty-state"><h3>Nenhum pedido nesta fila</h3><p>Novos pedidos aparecerão aqui automaticamente.</p></div>`
+            : `<div class="empty-state"><h3>Nenhum pedido encontrado</h3><p>Novos pedidos ou resultados da busca aparecerão aqui.</p></div>`
         }
+      `;
+      return;
+    }
+
+    if (state.storeTab === 'customers') {
+      const q = state.storeCustomerSearch.trim().toLowerCase();
+      const qDigits = M.normalizeBrPhone(q);
+      const list = (state.storeCustomers || []).filter((c) => {
+        if (!q) return true;
+        return (
+          (c.name || '').toLowerCase().includes(q) ||
+          (c.lastAddress || '').toLowerCase().includes(q) ||
+          (qDigits && M.normalizeBrPhone(c.phone || '').includes(qDigits))
+        );
+      });
+      body.innerHTML = `
+        <div class="panel-card">
+          <div class="panel-card-head">
+            <div>
+              <h2>Clientes &amp; Histórico (${list.length})</h2>
+              <p class="auth-sub" style="margin:2px 0 0">Telefones e endereços salvos automaticamente a cada pedido.</p>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="refreshCustomersBtn">Atualizar</button>
+          </div>
+          <div class="search-box" style="width:100%;margin-bottom:14px">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            <input type="search" id="storeCustomerSearchInput" placeholder="Consulta rápida por telefone, nome ou endereço..." value="${escapeHtml(state.storeCustomerSearch)}">
+          </div>
+          ${
+            list.length
+              ? `<div class="manage-list">${list
+                  .map(
+                    (c) => `
+                  <div class="manage-row" style="flex-wrap:wrap;gap:10px">
+                    <div style="flex:1;min-width:220px">
+                      <strong style="font-size:14.5px">${escapeHtml(c.name || 'Cliente')}</strong>
+                      <div style="font-size:13px;color:var(--brand-text);font-weight:700;margin-top:2px">+55 ${escapeHtml(M.formatBrPhone(c.phone))}</div>
+                      ${c.lastAddress ? `<div style="font-size:12.5px;color:var(--muted);margin-top:2px">📍 ${escapeHtml(c.lastAddress)}${c.lastZone ? ` (${escapeHtml(c.lastZone)})` : ''}</div>` : ''}
+                    </div>
+                    <div style="text-align:right;min-width:130px">
+                      <div style="font-size:13.5px;font-weight:700">${c.orderCount} pedido${c.orderCount === 1 ? '' : 's'} · ${escapeHtml(M.formatBRL(c.totalSpent))}</div>
+                      <div style="font-size:11.5px;color:var(--muted)">Último: ${escapeHtml(c.lastOrderCode || '')} · ${escapeHtml(formatDateTime(c.lastOrderAt))}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap">
+                      <button type="button" class="btn-primary btn-sm" data-view-customer-orders="${escapeHtml(c.phone)}">Ver histórico</button>
+                      <a class="btn-wa btn-sm" href="https://wa.me/55${escapeHtml(M.normalizeBrPhone(c.phone))}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                    </div>
+                  </div>`
+                  )
+                  .join('')}</div>`
+              : `<div class="empty-state"><h3>Nenhum cliente encontrado</h3><p>Os clientes aparecem aqui automaticamente assim que fazem um pedido com telefone.</p></div>`
+          }
+        </div>
+      `;
+      return;
+    }
+
+    if (state.storeTab === 'analytics') {
+      const a = state.storeAnalytics || {
+        totalOrders: 0,
+        completedOrders: 0,
+        activeOrders: 0,
+        cancelledOrders: 0,
+        revenue: 0,
+        deliveryFees: 0,
+        averageTicket: 0,
+        byPayment: [],
+        byDeliveryMode: [],
+        topItems: [],
+        daily: [],
+      };
+      const payHtml = (a.byPayment || []).length
+        ? a.byPayment
+            .map(
+              (p) => `
+            <div class="manage-row">
+              <strong>${escapeHtml(M.PAYMENT_LABELS[p.method] || p.method)}</strong>
+              <span>${p.count} pedido${p.count === 1 ? '' : 's'} · <strong style="color:var(--brand-text)">${escapeHtml(M.formatBRL(p.total))}</strong></span>
+            </div>`
+            )
+            .join('')
+        : '<p style="color:var(--muted);font-size:13px">Sem dados no período.</p>';
+      const modeHtml = (a.byDeliveryMode || []).length
+        ? a.byDeliveryMode
+            .map(
+              (m) => `
+            <div class="manage-row">
+              <strong>${m.mode === 'retirada' ? 'Retirada na loja' : 'Entrega'}</strong>
+              <span>${m.count} pedido${m.count === 1 ? '' : 's'} · <strong style="color:var(--brand-text)">${escapeHtml(M.formatBRL(m.total))}</strong></span>
+            </div>`
+            )
+            .join('')
+        : '<p style="color:var(--muted);font-size:13px">Sem dados no período.</p>';
+      const topHtml = (a.topItems || []).length
+        ? a.topItems
+            .map(
+              (it, idx) => `
+            <div class="manage-row">
+              <span><strong>#${idx + 1}</strong> ${escapeHtml(it.name)}</span>
+              <span>${it.qty}x · <strong style="color:var(--brand-text)">${escapeHtml(M.formatBRL(it.total))}</strong></span>
+            </div>`
+            )
+            .join('')
+        : '<p style="color:var(--muted);font-size:13px">Sem itens vendidos no período.</p>';
+      const dailyHtml = (a.daily || []).length
+        ? a.daily
+            .map(
+              (d) => `
+            <div class="manage-row">
+              <strong>${escapeHtml(d.day.split('-').reverse().join('/'))}</strong>
+              <span>${d.orders} pedido${d.orders === 1 ? '' : 's'} · <strong style="color:var(--brand-text)">${escapeHtml(M.formatBRL(d.revenue))}</strong></span>
+            </div>`
+            )
+            .join('')
+        : '<p style="color:var(--muted);font-size:13px">Sem movimentação no período.</p>';
+
+      body.innerHTML = `
+        <div class="panel-card" style="margin-bottom:14px">
+          <div class="panel-card-head">
+            <div>
+              <h2>Análise de Dados &amp; Ganhos</h2>
+              <p class="auth-sub" style="margin:2px 0 0">Consulte faturamento, ticket médio, formas de pagamento e exporte o histórico.</p>
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="exportOrdersCsvBtn">📥 Exportar CSV</button>
+          </div>
+          <div class="filter-row" style="margin-bottom:12px">
+            ${[
+              ['all', 'Todo o período'],
+              ['today', 'Hoje'],
+              ['7d', 'Últimos 7 dias'],
+              ['30d', 'Últimos 30 dias'],
+              ['custom', 'Personalizado'],
+            ]
+              .map(([k, l]) => `<button type="button" class="cat-pill ${state.storeAnalyticsRange === k ? 'active' : ''}" data-analytics-range="${k}">${l}</button>`)
+              .join('')}
+          </div>
+          ${
+            state.storeAnalyticsRange === 'custom'
+              ? `<div class="form-grid" style="margin-bottom:12px">
+                  <div class="field"><label for="analyticsFrom">De</label><input type="date" id="analyticsFrom" value="${escapeHtml(state.storeAnalyticsFrom)}"></div>
+                  <div class="field"><label for="analyticsTo">Até</label><input type="date" id="analyticsTo" value="${escapeHtml(state.storeAnalyticsTo)}"></div>
+                </div>`
+              : ''
+          }
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Faturamento</div><div class="kpi-value accent">${escapeHtml(M.formatBRL(a.revenue))}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Ticket Médio</div><div class="kpi-value">${escapeHtml(M.formatBRL(a.averageTicket))}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Pedidos Concluídos</div><div class="kpi-value">${a.completedOrders} / ${a.totalOrders}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Fretes / Cancelados</div><div class="kpi-value">${escapeHtml(M.formatBRL(a.deliveryFees))} · ${a.cancelledOrders}</div></div>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="panel-card"><h3>Por Forma de Pagamento</h3><div class="manage-list">${payHtml}</div></div>
+          <div class="panel-card"><h3>Entrega vs Retirada</h3><div class="manage-list">${modeHtml}</div></div>
+          <div class="panel-card"><h3>Mais Vendidos</h3><div class="manage-list">${topHtml}</div></div>
+          <div class="panel-card"><h3>Resumo Diário</h3><div class="manage-list">${dailyHtml}</div></div>
+        </div>
       `;
       return;
     }
@@ -2553,75 +2748,91 @@
     `;
   }
 
-  /* Auth View */
+  async function loadStoreCustomers(q = '') {
+    try {
+      state.storeCustomers = await API.listCustomers(state.activeSlug, q);
+    } catch {
+      state.storeCustomers = [];
+    }
+    if (state.view === 'storePanel' && state.storeTab === 'customers') renderStorePanelBody();
+  }
+
+  async function loadStoreAnalytics() {
+    const today = new Date().toISOString().slice(0, 10);
+    let from = state.storeAnalyticsFrom || undefined;
+    let to = state.storeAnalyticsTo || undefined;
+    if (state.storeAnalyticsRange === 'all') {
+      from = undefined;
+      to = undefined;
+    } else if (state.storeAnalyticsRange === 'today') {
+      from = today;
+      to = today;
+    } else if (state.storeAnalyticsRange === '7d') {
+      const d = new Date();
+      d.setDate(d.getDate() - 6);
+      from = d.toISOString().slice(0, 10);
+      to = today;
+    } else if (state.storeAnalyticsRange === '30d') {
+      const d = new Date();
+      d.setDate(d.getDate() - 29);
+      from = d.toISOString().slice(0, 10);
+      to = today;
+    }
+    try {
+      state.storeAnalytics = await API.getAnalytics(state.activeSlug, { from, to });
+    } catch {
+      state.storeAnalytics = null;
+    }
+    if (state.view === 'storePanel' && state.storeTab === 'analytics') renderStorePanelBody();
+  }
+
+  function exportOrdersCsv() {
+    const rows = [
+      ['Codigo', 'Data', 'Status', 'Cliente', 'Telefone', 'Modalidade', 'Endereco', 'Pagamento', 'Subtotal', 'Frete', 'Total', 'Itens'],
+      ...state.orders.map((o) => [
+        o.code || '',
+        o.createdAt || '',
+        o.status || '',
+        o.customer?.name || '',
+        '+55 ' + M.formatBrPhone(o.customer?.phone || ''),
+        o.deliveryMode || '',
+        o.address || '',
+        M.PAYMENT_LABELS[o.paymentMethod] || o.paymentMethod || '',
+        String(o.subtotal ?? 0),
+        String(o.deliveryFee ?? 0),
+        String(o.total ?? 0),
+        (o.items || []).map((i) => `${i.qty}x ${i.name}`).join('; '),
+      ]),
+    ];
+    const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `historico-pedidos-${state.activeSlug || 'lu-burguers'}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Histórico exportado em CSV!');
+  }
+
+  /* Auth View (Acesso exclusivo da Loja / Gestão — clientes não têm cadastro) */
   function renderAuthView() {
     const box = document.getElementById('authBox');
-    const tabs = `
-      <div class="ios-segmented full" style="margin-bottom:2px">
-        <button type="button" class="ios-seg-btn ${state.authTab === 'customer' ? 'active' : ''}" data-auth-tab="customer">Cliente</button>
-        <button type="button" class="ios-seg-btn ${state.authTab === 'staff' ? 'active' : ''}" data-auth-tab="staff">Loja / Gestão</button>
-      </div>
-    `;
-
-    if (state.authTab === 'staff') {
-      box.innerHTML = `
-        <div class="auth-brand">
-          <span class="brand-mark"><img src="${escapeHtml(safeSrc(state.store.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(state.store.name)}"></span>
-          <span>${escapeHtml(state.store.name)}</span>
-        </div>
-        <h1>Acesso</h1>
-        <p class="auth-sub">Entre no Painel da Loja ou Gestão da Plataforma.</p>
-        ${tabs}
-        <form id="authStaffForm" style="display:flex;flex-direction:column;gap:12px">
-          <div class="field"><label for="staffEmailInput">E-mail</label><input type="email" id="staffEmailInput" required placeholder="seu@email.com" autocomplete="username"></div>
-          <div class="field"><label for="staffPassInput">Senha</label><input type="password" id="staffPassInput" required placeholder="Sua senha" autocomplete="current-password"></div>
-          <button type="submit" class="btn-primary btn-block">Entrar</button>
-        </form>
-        ${renderAuthDemoBox()}
-      `;
-      return;
-    }
-
-    const phoneDigits = M.normalizeBrPhone(state.authPhoneDraft);
-    const validPhone = phoneDigits.length >= 10 && phoneDigits.length <= 11;
-
-    if (state.authStep === 'phone') {
-      box.innerHTML = `
-        <div class="auth-brand">
-          <span class="brand-mark"><img src="${escapeHtml(safeSrc(state.store.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(state.store.name)}"></span>
-          <span>${escapeHtml(state.store.name)}</span>
-        </div>
-        <h1>Entrar</h1>
-        <p class="auth-sub">Acompanhe seus pedidos e fale com a loja.</p>
-        ${tabs}
-        <form id="authPhoneForm" style="display:flex;flex-direction:column;gap:12px">
-          <div class="field">
-            <label for="authPhoneInput">Celular (WhatsApp)</label>
-            <div class="phone-input-wrap">
-              <span class="phone-prefix">+55</span>
-              <input type="tel" id="authPhoneInput" inputmode="numeric" placeholder="(12) 90000-0000" value="${escapeHtml(state.authPhoneDraft)}">
-            </div>
-          </div>
-          <button type="submit" class="btn-primary btn-block" id="authContinueBtn" ${validPhone ? '' : 'disabled'}>Continuar</button>
-        </form>
-        ${renderAuthDemoBox()}
-      `;
-      return;
-    }
-
     box.innerHTML = `
       <div class="auth-brand">
         <span class="brand-mark"><img src="${escapeHtml(safeSrc(state.store.logoUrl, 'img/logo_hd.png'))}" alt="${escapeHtml(state.store.name)}"></span>
         <span>${escapeHtml(state.store.name)}</span>
       </div>
-      <h1>Quase lá</h1>
-      <p class="auth-sub">+55 ${escapeHtml(M.formatBrPhone(phoneDigits))}</p>
-      <form id="authProfileForm" style="display:flex;flex-direction:column;gap:12px">
-        <div class="field"><label for="authNameInput">Seu nome</label><input type="text" id="authNameInput" required placeholder="Como devemos te chamar?"></div>
-        <div class="field"><label for="authAddrInput">Endereço padrão (opcional)</label><input type="text" id="authAddrInput" placeholder="Rua, número e bairro"></div>
-        <button type="submit" class="btn-primary btn-block">Concluir acesso</button>
-        <button type="button" class="btn-secondary btn-block" id="authBackPhoneBtn">Trocar número</button>
+      <h1>Acesso da Loja</h1>
+      <p class="auth-sub">Área restrita para gerenciamento de pedidos, clientes e ganhos.</p>
+      <form id="authStaffForm" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field"><label for="staffEmailInput">Login (E-mail)</label><input type="email" id="staffEmailInput" required placeholder="loja@luburguers.com" autocomplete="username"></div>
+        <div class="field"><label for="staffPassInput">Senha</label><input type="password" id="staffPassInput" required placeholder="Sua senha" autocomplete="current-password"></div>
+        <button type="submit" class="btn-primary btn-block">Entrar no Painel</button>
       </form>
+      ${renderAuthDemoBox()}
     `;
   }
 
@@ -2793,6 +3004,36 @@
       state.storeTab = stTab.dataset.storeTab;
       renderStorePanel();
       if (state.storeTab === 'messages') loadChatData();
+      if (state.storeTab === 'customers') loadStoreCustomers(state.storeCustomerSearch);
+      if (state.storeTab === 'analytics') loadStoreAnalytics();
+      return;
+    }
+    if (e.target.closest('#clearStorePhoneFilterBtn')) {
+      state.storeOrderPhoneFilter = '';
+      renderStorePanelBody();
+      return;
+    }
+    if (e.target.closest('#refreshCustomersBtn')) {
+      loadStoreCustomers(state.storeCustomerSearch);
+      return;
+    }
+    const viewCustBtn = e.target.closest('[data-view-customer-orders]');
+    if (viewCustBtn) {
+      state.storeOrderPhoneFilter = viewCustBtn.dataset.viewCustomerOrders;
+      state.storeOrderFilter = 'all';
+      state.storeTab = 'orders';
+      renderStorePanel();
+      return;
+    }
+    const rangeBtn = e.target.closest('[data-analytics-range]');
+    if (rangeBtn) {
+      state.storeAnalyticsRange = rangeBtn.dataset.analyticsRange;
+      renderStorePanelBody();
+      if (state.storeAnalyticsRange !== 'custom') loadStoreAnalytics();
+      return;
+    }
+    if (e.target.closest('#exportOrdersCsvBtn')) {
+      exportOrdersCsv();
       return;
     }
     const stFilter = e.target.closest('[data-store-order-filter]');
@@ -3228,6 +3469,38 @@
         restored.focus();
         try { restored.setSelectionRange(pos, pos); } catch {}
       }
+      return;
+    }
+    if (e.target.id === 'storeOrderSearchInput') {
+      state.storeOrderSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      renderStorePanelBody();
+      const restored = document.getElementById('storeOrderSearchInput');
+      if (restored) {
+        restored.focus();
+        try { restored.setSelectionRange(pos, pos); } catch {}
+      }
+      return;
+    }
+    if (e.target.id === 'storeCustomerSearchInput') {
+      state.storeCustomerSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      renderStorePanelBody();
+      const restored = document.getElementById('storeCustomerSearchInput');
+      if (restored) {
+        restored.focus();
+        try { restored.setSelectionRange(pos, pos); } catch {}
+      }
+      return;
+    }
+    if (e.target.id === 'analyticsFrom') {
+      state.storeAnalyticsFrom = e.target.value;
+      loadStoreAnalytics();
+      return;
+    }
+    if (e.target.id === 'analyticsTo') {
+      state.storeAnalyticsTo = e.target.value;
+      loadStoreAnalytics();
       return;
     }
     if (e.target.id === 'itemNotesInput') state.modalNotes = e.target.value;

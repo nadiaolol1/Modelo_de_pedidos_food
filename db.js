@@ -1794,7 +1794,7 @@ function createDatabase({ dbPath, legacyOrdersPath, sessionSecret } = {}) {
     );
   }
 
-  function listOrders(storeId, { phone, status } = {}) {
+  function listOrders(storeId, { phone, status, from, to } = {}) {
     const clauses = ['store_id = ?'];
     const params = [storeId];
     if (phone) {
@@ -1805,6 +1805,14 @@ function createDatabase({ dbPath, legacyOrdersPath, sessionSecret } = {}) {
     if (status && VALID_STATUSES.includes(status)) {
       clauses.push('status = ?');
       params.push(status);
+    }
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(String(from))) {
+      clauses.push('substr(created_at, 1, 10) >= ?');
+      params.push(String(from));
+    }
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(String(to))) {
+      clauses.push('substr(created_at, 1, 10) <= ?');
+      params.push(String(to));
     }
     const rows = db
       .prepare(`SELECT * FROM orders WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC`)
@@ -2116,33 +2124,158 @@ function createDatabase({ dbPath, legacyOrdersPath, sessionSecret } = {}) {
     return { ok: true };
   }
 
-  // Customers directory for a store
-  function listStoreCustomers(storeId) {
+  // Customers directory for a store (fast indexed lookup by phone or name)
+  function listStoreCustomers(storeId, query = '') {
+    const q = String(query || '').trim().toLowerCase();
+    const qDigits = normalizeBrPhone(q);
     const rows = db
       .prepare(
         `SELECT
            customer_phone AS phone,
-           MAX(customer_name) AS name,
-           MAX(address) AS last_address,
-           MAX(delivery_zone_name) AS last_zone,
+           (SELECT o2.customer_name FROM orders o2 WHERE o2.store_id = o.store_id AND o2.customer_phone = o.customer_phone ORDER BY o2.created_at DESC LIMIT 1) AS name,
+           (SELECT o2.address FROM orders o2 WHERE o2.store_id = o.store_id AND o2.customer_phone = o.customer_phone AND o2.address != '' ORDER BY o2.created_at DESC LIMIT 1) AS last_address,
+           (SELECT o2.delivery_zone_name FROM orders o2 WHERE o2.store_id = o.store_id AND o2.customer_phone = o.customer_phone AND o2.delivery_zone_name != '' ORDER BY o2.created_at DESC LIMIT 1) AS last_zone,
+           (SELECT o2.code FROM orders o2 WHERE o2.store_id = o.store_id AND o2.customer_phone = o.customer_phone ORDER BY o2.created_at DESC LIMIT 1) AS last_order_code,
            COUNT(*) AS order_count,
+           SUM(CASE WHEN status = 'concluido' THEN 1 ELSE 0 END) AS completed_count,
            SUM(CASE WHEN status != 'cancelado' THEN total ELSE 0 END) AS total_spent,
            MAX(created_at) AS last_order_at
-         FROM orders
+         FROM orders o
          WHERE store_id = ?
          GROUP BY customer_phone
          ORDER BY last_order_at DESC`
       )
       .all(storeId);
-    return rows.map((r) => ({
+    const mapped = rows.map((r) => ({
       phone: r.phone,
-      name: r.name,
+      name: r.name || 'Cliente',
       lastAddress: r.last_address || '',
       lastZone: r.last_zone || '',
+      lastOrderCode: r.last_order_code || '',
       orderCount: Number(r.order_count) || 0,
+      completedCount: Number(r.completed_count) || 0,
       totalSpent: Math.round((Number(r.total_spent) || 0) * 100) / 100,
       lastOrderAt: r.last_order_at,
     }));
+    if (!q) return mapped;
+    return mapped.filter((c) => {
+      const nameMatch = c.name.toLowerCase().includes(q);
+      const addrMatch = c.lastAddress.toLowerCase().includes(q);
+      const phoneMatch = qDigits ? normalizeBrPhone(c.phone).includes(qDigits) : c.phone.includes(q);
+      return nameMatch || addrMatch || phoneMatch;
+    });
+  }
+
+  function getStoreAnalytics(storeId, { from, to } = {}) {
+    const clauses = ['store_id = ?'];
+    const params = [storeId];
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(String(from))) {
+      clauses.push('substr(created_at, 1, 10) >= ?');
+      params.push(String(from));
+    }
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(String(to))) {
+      clauses.push('substr(created_at, 1, 10) <= ?');
+      params.push(String(to));
+    }
+    const whereSql = clauses.join(' AND ');
+
+    const summary = db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total_orders,
+           SUM(CASE WHEN status = 'concluido' THEN 1 ELSE 0 END) AS completed_orders,
+           SUM(CASE WHEN status IN ('novo','confirmado','preparando','saiu') THEN 1 ELSE 0 END) AS active_orders,
+           SUM(CASE WHEN status = 'cancelado' THEN 1 ELSE 0 END) AS cancelled_orders,
+           SUM(CASE WHEN status != 'cancelado' THEN 1 ELSE 0 END) AS valid_orders,
+           SUM(CASE WHEN status != 'cancelado' THEN total ELSE 0 END) AS revenue,
+           SUM(CASE WHEN status != 'cancelado' THEN delivery_fee ELSE 0 END) AS delivery_fees
+         FROM orders
+         WHERE ${whereSql}`
+      )
+      .get(...params);
+
+    const totalOrders = Number(summary?.total_orders) || 0;
+    const validOrders = Number(summary?.valid_orders) || 0;
+    const revenue = Math.round((Number(summary?.revenue) || 0) * 100) / 100;
+    const deliveryFees = Math.round((Number(summary?.delivery_fees) || 0) * 100) / 100;
+    const averageTicket = validOrders > 0 ? Math.round((revenue / validOrders) * 100) / 100 : 0;
+
+    const byPayment = db
+      .prepare(
+        `SELECT payment_method AS method, COUNT(*) AS count, SUM(total) AS total
+         FROM orders
+         WHERE ${whereSql} AND status != 'cancelado'
+         GROUP BY payment_method
+         ORDER BY total DESC`
+      )
+      .all(...params)
+      .map((r) => ({
+        method: r.method || 'outro',
+        count: Number(r.count) || 0,
+        total: Math.round((Number(r.total) || 0) * 100) / 100,
+      }));
+
+    const byDeliveryMode = db
+      .prepare(
+        `SELECT delivery_mode AS mode, COUNT(*) AS count, SUM(total) AS total
+         FROM orders
+         WHERE ${whereSql} AND status != 'cancelado'
+         GROUP BY delivery_mode`
+      )
+      .all(...params)
+      .map((r) => ({
+        mode: r.mode || 'entrega',
+        count: Number(r.count) || 0,
+        total: Math.round((Number(r.total) || 0) * 100) / 100,
+      }));
+
+    const topItems = db
+      .prepare(
+        `SELECT oi.product_name AS name, SUM(oi.qty) AS qty, SUM(oi.line_total) AS total
+         FROM order_items oi
+         JOIN orders o ON o.id = oi.order_id
+         WHERE ${clauses.map((c) => c.replace(/^store_id/, 'o.store_id').replace(/created_at/g, 'o.created_at')).join(' AND ')}
+           AND o.status != 'cancelado'
+         GROUP BY oi.product_name
+         ORDER BY qty DESC, total DESC
+         LIMIT 10`
+      )
+      .all(...params)
+      .map((r) => ({
+        name: r.name,
+        qty: Number(r.qty) || 0,
+        total: Math.round((Number(r.total) || 0) * 100) / 100,
+      }));
+
+    const daily = db
+      .prepare(
+        `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS orders, SUM(total) AS revenue
+         FROM orders
+         WHERE ${whereSql} AND status != 'cancelado'
+         GROUP BY substr(created_at, 1, 10)
+         ORDER BY day DESC
+         LIMIT 14`
+      )
+      .all(...params)
+      .map((r) => ({
+        day: r.day,
+        orders: Number(r.orders) || 0,
+        revenue: Math.round((Number(r.revenue) || 0) * 100) / 100,
+      }));
+
+    return {
+      totalOrders,
+      completedOrders: Number(summary?.completed_orders) || 0,
+      activeOrders: Number(summary?.active_orders) || 0,
+      cancelledOrders: Number(summary?.cancelled_orders) || 0,
+      revenue,
+      deliveryFees,
+      averageTicket,
+      byPayment,
+      byDeliveryMode,
+      topItems,
+      daily,
+    };
   }
 
   // Chat Messages
@@ -2395,6 +2528,7 @@ function createDatabase({ dbPath, legacyOrdersPath, sessionSecret } = {}) {
     updateOrderStatus,
     deleteOrder,
     listStoreCustomers,
+    getStoreAnalytics,
     listMessageThreads,
     listMessages,
     sendMessage,

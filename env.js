@@ -30,6 +30,7 @@ function loadEnvFile(filePath) {
 }
 
 function loadEnv(rootDir = __dirname) {
+  if (process.env.NODE_TEST_CONTEXT) return;
   loadEnvFile(path.join(rootDir, '.env.local'));
   loadEnvFile(path.join(rootDir, '.env'));
 }

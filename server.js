@@ -334,7 +334,8 @@ function createServerFromRepo(repo, options = {}) {
   const demoEnabled =
     options.demoEnabled !== undefined
       ? Boolean(options.demoEnabled)
-      : process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_MODE === 'true';
+      : process.env.ALLOW_DEMO_MODE === 'true' ||
+        (process.env.ALLOW_DEMO_MODE !== 'false' && process.env.NODE_ENV !== 'production');
 
   const authLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
   const writeLimiter = createRateLimiter({ windowMs: 60_000, max: 45 });
@@ -891,7 +892,17 @@ function createServerFromRepo(repo, options = {}) {
         if (subPath === 'customers' && method === 'GET') {
           const actor = await requireStoreManager(req, res, store);
           if (!actor) return;
-          return sendJson(res, 200, await repo.listStoreCustomers(store.id));
+          const q = urlObj.searchParams.get('q') || '';
+          if (q) assertBoundedString(q, 'busca', { min: 0, max: 80 });
+          return sendJson(res, 200, await repo.listStoreCustomers(store.id, q));
+        }
+
+        if (subPath === 'analytics' && method === 'GET') {
+          const actor = await requireStoreManager(req, res, store);
+          if (!actor) return;
+          const from = urlObj.searchParams.get('from') || undefined;
+          const to = urlObj.searchParams.get('to') || undefined;
+          return sendJson(res, 200, await repo.getStoreAnalytics(store.id, { from, to }));
         }
 
         if (subPath === 'orders' && method === 'GET') {
@@ -900,7 +911,9 @@ function createServerFromRepo(repo, options = {}) {
           const status = urlObj.searchParams.get('status') || undefined;
           if (isStoreManager(user, store)) {
             const phone = urlObj.searchParams.get('phone') || undefined;
-            return sendJson(res, 200, await repo.listOrders(store.id, { phone, status }));
+            const from = urlObj.searchParams.get('from') || undefined;
+            const to = urlObj.searchParams.get('to') || undefined;
+            return sendJson(res, 200, await repo.listOrders(store.id, { phone, status, from, to }));
           }
           if (user.role === 'customer') {
             return sendJson(res, 200, await repo.listOrders(store.id, { phone: user.phone, status }));

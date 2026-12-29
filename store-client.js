@@ -1018,8 +1018,11 @@
     },
 
     // Customers directory
-    async listCustomers(slug) {
-      if (mode === 'api') return apiFetch(`api/stores/${encodeURIComponent(slug)}/customers`);
+    async listCustomers(slug, q = '') {
+      if (mode === 'api') {
+        const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+        return apiFetch(`api/stores/${encodeURIComponent(slug)}/customers${qs}`);
+      }
       const db = loadStaticDb();
       const store = findStoreOrThrow(db, slug);
       requireStaticManager(db, store);
@@ -1032,20 +1035,63 @@
             name: o.customer?.name || 'Cliente',
             lastAddress: o.address || '',
             lastZone: o.deliveryZoneName || '',
+            lastOrderCode: o.code || '',
             orderCount: 0,
+            completedCount: 0,
             totalSpent: 0,
             lastOrderAt: o.createdAt,
           });
         }
         const entry = map.get(key);
         entry.orderCount += 1;
+        if (o.status === 'concluido') entry.completedCount += 1;
         if (o.status !== 'cancelado') entry.totalSpent += Number(o.total) || 0;
-        if (o.createdAt > entry.lastOrderAt) {
+        if (o.createdAt >= entry.lastOrderAt) {
           entry.lastOrderAt = o.createdAt;
           entry.lastAddress = o.address || entry.lastAddress;
+          entry.lastZone = o.deliveryZoneName || entry.lastZone;
+          entry.lastOrderCode = o.code || entry.lastOrderCode;
         }
       }
-      return [...map.values()].sort((a, b) => (b.lastOrderAt || '').localeCompare(a.lastOrderAt || ''));
+      let list = [...map.values()].sort((a, b) => (b.lastOrderAt || '').localeCompare(a.lastOrderAt || ''));
+      const term = String(q || '').trim().toLowerCase();
+      if (term) {
+        const digits = M.normalizeBrPhone(term);
+        list = list.filter((c) => c.name.toLowerCase().includes(term) || c.lastAddress.toLowerCase().includes(term) || (digits && M.normalizeBrPhone(c.phone).includes(digits)));
+      }
+      return list;
+    },
+
+    async getAnalytics(slug, params = {}) {
+      if (mode === 'api') {
+        const qs = new URLSearchParams();
+        if (params.from) qs.set('from', params.from);
+        if (params.to) qs.set('to', params.to);
+        const q = qs.toString();
+        return apiFetch(`api/stores/${encodeURIComponent(slug)}/analytics${q ? '?' + q : ''}`);
+      }
+      const db = loadStaticDb();
+      const store = findStoreOrThrow(db, slug);
+      requireStaticManager(db, store);
+      let list = db.orders.filter((o) => o.storeId === store.id);
+      if (params.from) list = list.filter((o) => (o.createdAt || '').slice(0, 10) >= params.from);
+      if (params.to) list = list.filter((o) => (o.createdAt || '').slice(0, 10) <= params.to);
+      const valid = list.filter((o) => o.status !== 'cancelado');
+      const revenue = Math.round(valid.reduce((s, o) => s + (Number(o.total) || 0), 0) * 100) / 100;
+      const deliveryFees = Math.round(valid.reduce((s, o) => s + (Number(o.deliveryFee) || 0), 0) * 100) / 100;
+      return {
+        totalOrders: list.length,
+        completedOrders: list.filter((o) => o.status === 'concluido').length,
+        activeOrders: list.filter((o) => ['novo', 'confirmado', 'preparando', 'saiu'].includes(o.status)).length,
+        cancelledOrders: list.filter((o) => o.status === 'cancelado').length,
+        revenue,
+        deliveryFees,
+        averageTicket: valid.length ? Math.round((revenue / valid.length) * 100) / 100 : 0,
+        byPayment: [],
+        byDeliveryMode: [],
+        topItems: [],
+        daily: [],
+      };
     },
 
     // Orders
@@ -1054,6 +1100,8 @@
         const qs = new URLSearchParams();
         if (params.status) qs.set('status', params.status);
         if (params.phone) qs.set('phone', params.phone);
+        if (params.from) qs.set('from', params.from);
+        if (params.to) qs.set('to', params.to);
         const q = qs.toString();
         return apiFetch(`api/stores/${encodeURIComponent(slug)}/orders${q ? '?' + q : ''}`);
       }
