@@ -41,7 +41,10 @@ Acesse **http://127.0.0.1:8080** no navegador.
 
 ## Deploy Online com Banco Supabase Real
 
-Para publicar o link público HTTPS salvando todos os pedidos, cadastros, mensagens e fotos diretamente no **Supabase** (sem expor chaves ou APIs), siga o guia passo a passo em [DEPLOY.md](DEPLOY.md) (Render Blueprint gratuito + `Dockerfile` não-root + bucket privado `store-media`).
+Para publicar o link público HTTPS salvando todos os pedidos, cadastros, análises, mensagens e fotos diretamente no **Supabase** (sem expor chaves ou APIs), siga o guia passo a passo em [DEPLOY.md](DEPLOY.md):
+
+- **Opção A (Netlify + Functions BFF):** build isolado `dist/` (`npm run build:netlify`), função `netlify/functions/api.js`, headers OWASP + CSP em `netlify.toml`.
+- **Opção B (Render Blueprint + Docker):** container não-root via `Dockerfile` e `render.yaml`.
 
 ## Acesso Online (GitHub Pages)
 

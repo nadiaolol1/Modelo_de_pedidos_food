@@ -26,3 +26,7 @@ node_modules/
 
 # Dados de pedidos e configuração em execução
 data/
+
+# Saída de build / cache local Netlify
+dist/
+.netlify/

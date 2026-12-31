@@ -6,12 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
-### Alterado
-
-- **Regiões e valores de entrega exclusivos da loja (`menu-data.js`, `server.js`, `store-client.js`, `app.js`, `styles.css`):** clientes não veem mais a lista/seletor de outras regiões ou bairros na **Sacola**, em **Perfil** nem em **Editar pedido**. Apenas o **Painel da Loja** exibe e gerencia os valores por bairro; para o cliente, o frete é calculado automaticamente pelo CEP ou endereço (`GET /api/cep/:cep?store=...` e `POST /api/stores/:slug/delivery-quote`) e imposto no servidor durante a criação do pedido, incluindo reconhecimento por prefixo de CEP de Pindamonhangaba (`12400`–`12446`).
-
 ### Adicionado
 
+- **Paridade completa do Supabase para Clientes e Análise & Ganhos (`supabase-db.js`, `store-client.js`):** adicionados `getStoreAnalytics()`, filtro de busca `q` em `listStoreCustomers()` (com `completedCount` e `lastOrderCode`) e filtro por período (`from`/`to`) em `listOrders()`, além de agregações completas no modo estático.
+- **Deploy full-stack seguro no Netlify (`netlify/functions/api.js`, `scripts/build-netlify.js`, `netlify.toml`):** build isolado `dist/` contendo apenas frontend público + `404.html` próprio (zero código de servidor, `.env`, `data/` ou `supabase/`), função BFF serverless preservando `Set-Cookie` (`HttpOnly; SameSite=Strict`) e respostas binárias de `/uploads/*`, headers OWASP + `Content-Security-Policy` completos e fallback limpo `503 { "ok": false }` enquanto `SUPABASE_SECRET_KEY` não estiver configurada.
 - **Busca de endereço por CEP (`menu-data.js`, `server.js`, `store-client.js`, `app.js`, `styles.css`):** consulta server-side pelo proxy BFF `GET /api/cep/:cep` (ViaCEP com fallback BrasilAPI, cache em memória de 24h, rate limit e validação estrita de 8 dígitos mantendo `connect-src 'self'` e zero URLs externas no navegador). Preenche automaticamente endereço e detecta a região de entrega (com atualização do frete) na **Sacola**, em **Perfil** e em **Editar pedido**, além de tabela offline de prefixos de Pindamonhangaba no modo estático (GitHub Pages).
 - **Deploy gratuito em produção (Render + Docker + Supabase Storage):** adicionados `Dockerfile` (Node 24 Alpine, usuário não-root `node`, `HEALTHCHECK` em `/api/health`), `render.yaml` (Blueprint sem chaves reais, `SESSION_SECRET` autogerado, variáveis secretas com `sync: false`) e guia completo em `DEPLOY.md`.
 - **Proxy seguro de imagens no Supabase Storage (`supabase-client.js`, `server.js`):** quando conectado ao Supabase, uploads e leituras de `/uploads/<arquivo>` passam pelo bucket privado `store-media` via servidor BFF, mantendo zero URLs ou chaves do Supabase expostas ao navegador.

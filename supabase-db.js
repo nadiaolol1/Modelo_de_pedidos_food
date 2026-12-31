@@ -573,10 +573,16 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
     );
   }
 
-  async function listOrders(storeId, { phone, status } = {}) {
+  async function listOrders(storeId, { phone, status, from, to } = {}) {
     let q = supabase.from('orders').select('*').eq('store_id', storeId).order('created_at', { ascending: false });
     if (phone) q = q.eq('customer_phone', normalizeBrPhone(phone));
     if (status && VALID_STATUSES.includes(status)) q = q.eq('status', status);
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(String(from))) {
+      q = q.gte('created_at', `${from}T00:00:00.000Z`);
+    }
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(String(to))) {
+      q = q.lte('created_at', `${to}T23:59:59.999Z`);
+    }
     return hydrateOrders(storeId, must(await q) || []);
   }
 
@@ -1082,19 +1088,130 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       must(await supabase.from('orders').delete().eq('id', orderId).eq('store_id', storeId));
       return { ok: true };
     },
-    async listStoreCustomers(storeId) {
+    async listStoreCustomers(storeId, query = '') {
       const orders = await listOrders(storeId);
       const map = new Map();
       for (const o of orders) {
         const k = o.customer.phone;
         if (!map.has(k)) {
-          map.set(k, { phone: k, name: o.customer.name, lastAddress: o.address, lastZone: o.deliveryZoneName, orderCount: 0, totalSpent: 0, lastOrderAt: o.createdAt });
+          map.set(k, {
+            phone: k,
+            name: o.customer.name || 'Cliente',
+            lastAddress: o.address || '',
+            lastZone: o.deliveryZoneName || '',
+            lastOrderCode: o.code || '',
+            orderCount: 0,
+            completedCount: 0,
+            totalSpent: 0,
+            lastOrderAt: o.createdAt,
+          });
         }
         const entry = map.get(k);
+        if (!entry.lastAddress && o.address) entry.lastAddress = o.address;
+        if (!entry.lastZone && o.deliveryZoneName) entry.lastZone = o.deliveryZoneName;
         entry.orderCount += 1;
-        if (o.status !== 'cancelado') entry.totalSpent += o.total;
+        if (o.status === 'concluido') entry.completedCount += 1;
+        if (o.status !== 'cancelado') {
+          entry.totalSpent += Number(o.total) || 0;
+        }
       }
-      return [...map.values()];
+      const mapped = [...map.values()]
+        .map((c) => ({
+          ...c,
+          totalSpent: Math.round((Number(c.totalSpent) || 0) * 100) / 100,
+        }))
+        .sort((a, b) => String(b.lastOrderAt || '').localeCompare(String(a.lastOrderAt || '')));
+      const q = String(query || '').trim().toLowerCase();
+      if (!q) return mapped;
+      const qDigits = normalizeBrPhone(q);
+      return mapped.filter((c) => {
+        const nameMatch = c.name.toLowerCase().includes(q);
+        const addrMatch = c.lastAddress.toLowerCase().includes(q);
+        const phoneMatch = qDigits ? normalizeBrPhone(c.phone).includes(qDigits) : c.phone.includes(q);
+        return nameMatch || addrMatch || phoneMatch;
+      });
+    },
+    async getStoreAnalytics(storeId, { from, to } = {}) {
+      const orders = await listOrders(storeId, { from, to });
+      const activeStatuses = new Set(['novo', 'confirmado', 'preparando', 'saiu']);
+      const validOrders = orders.filter((o) => o.status !== 'cancelado');
+      const totalOrders = orders.length;
+      const completedOrders = orders.filter((o) => o.status === 'concluido').length;
+      const activeOrders = orders.filter((o) => activeStatuses.has(o.status)).length;
+      const cancelledOrders = orders.filter((o) => o.status === 'cancelado').length;
+      const revenue =
+        Math.round(validOrders.reduce((s, o) => s + (Number(o.total) || 0), 0) * 100) / 100;
+      const deliveryFees =
+        Math.round(validOrders.reduce((s, o) => s + (Number(o.deliveryFee) || 0), 0) * 100) / 100;
+      const averageTicket =
+        validOrders.length > 0 ? Math.round((revenue / validOrders.length) * 100) / 100 : 0;
+
+      const payMap = new Map();
+      const modeMap = new Map();
+      const itemMap = new Map();
+      const dayMap = new Map();
+
+      for (const o of validOrders) {
+        const method = o.paymentMethod || 'outro';
+        const pm = payMap.get(method) || { method, count: 0, total: 0 };
+        pm.count += 1;
+        pm.total += Number(o.total) || 0;
+        payMap.set(method, pm);
+
+        const mode = o.deliveryMode || 'entrega';
+        const dm = modeMap.get(mode) || { mode, count: 0, total: 0 };
+        dm.count += 1;
+        dm.total += Number(o.total) || 0;
+        modeMap.set(mode, dm);
+
+        const day = String(o.createdAt || '').slice(0, 10);
+        if (day) {
+          const dy = dayMap.get(day) || { day, orders: 0, revenue: 0 };
+          dy.orders += 1;
+          dy.revenue += Number(o.total) || 0;
+          dayMap.set(day, dy);
+        }
+
+        for (const it of o.items || []) {
+          const name = it.name || 'Item';
+          const im = itemMap.get(name) || { name, qty: 0, total: 0 };
+          im.qty += Number(it.qty) || 0;
+          im.total += Number(it.lineTotal) || 0;
+          itemMap.set(name, im);
+        }
+      }
+
+      const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+      const byPayment = [...payMap.values()]
+        .map((r) => ({ method: r.method, count: r.count, total: round2(r.total) }))
+        .sort((a, b) => b.total - a.total);
+      const byDeliveryMode = [...modeMap.values()].map((r) => ({
+        mode: r.mode,
+        count: r.count,
+        total: round2(r.total),
+      }));
+      const topItems = [...itemMap.values()]
+        .map((r) => ({ name: r.name, qty: r.qty, total: round2(r.total) }))
+        .sort((a, b) => b.qty - a.qty || b.total - a.total)
+        .slice(0, 10);
+      const daily = [...dayMap.values()]
+        .map((r) => ({ day: r.day, orders: r.orders, revenue: round2(r.revenue) }))
+        .sort((a, b) => b.day.localeCompare(a.day))
+        .slice(0, 14);
+
+      return {
+        totalOrders,
+        completedOrders,
+        activeOrders,
+        cancelledOrders,
+        revenue,
+        deliveryFees,
+        averageTicket,
+        byPayment,
+        byDeliveryMode,
+        topItems,
+        daily,
+      };
     },
     async listMessageThreads(storeId) {
       const list = must(await supabase.from('messages').select('*').eq('store_id', storeId).order('created_at', { ascending: true })) || [];
