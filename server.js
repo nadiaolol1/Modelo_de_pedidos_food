@@ -5,8 +5,11 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { createDatabase } = require('./db.js');
 const { createSupabaseDatabase } = require('./supabase-db.js');
+
+function loadSqliteCreateDatabase() {
+  return require('./db.js').createDatabase;
+}
 const {
   probeSupabaseReady,
   uploadToSupabaseStorage,
@@ -96,9 +99,17 @@ function parseAllowedOrigins() {
   } else {
     list.push(`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`);
   }
-  const renderUrl = String(process.env.RENDER_EXTERNAL_URL || '').trim();
-  if (/^https:\/\/[a-z0-9.-]+$/i.test(renderUrl) && !list.includes(renderUrl)) {
-    list.push(renderUrl);
+  const envOrigins = [
+    process.env.RENDER_EXTERNAL_URL,
+    process.env.URL,
+    process.env.DEPLOY_PRIME_URL,
+    process.env.SITE_URL,
+  ];
+  for (const candidate of envOrigins) {
+    const clean = String(candidate || '').trim();
+    if (/^https:\/\/[a-z0-9.-]+$/i.test(clean) && !list.includes(clean)) {
+      list.push(clean);
+    }
   }
   return list;
 }
@@ -197,17 +208,26 @@ async function saveValidatedUpload(uploadsDir, dataUrl, storageMode = 'local') {
 }
 
 function streamFile(res, filePath, cacheControl) {
-  fs.stat(filePath, (err, stat) => {
-    if (err || !stat.isFile()) {
-      return sendJson(res, 404, { error: 'Arquivo não encontrado.' });
-    }
-    const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, {
-      ...getSecurityHeaders(),
-      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': cacheControl || (ext === '.html' ? 'no-cache' : 'public, max-age=300'),
+  return new Promise((resolve) => {
+    fs.stat(filePath, (err, stat) => {
+      if (err || !stat.isFile()) {
+        sendJson(res, 404, { error: 'Arquivo não encontrado.' });
+        return resolve();
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, {
+        ...getSecurityHeaders(),
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': cacheControl || (ext === '.html' ? 'no-cache' : 'public, max-age=300'),
+      });
+      const rs = fs.createReadStream(filePath);
+      rs.on('error', () => {
+        try { res.end(); } catch {}
+        resolve();
+      });
+      rs.on('end', resolve);
+      rs.pipe(res);
     });
-    fs.createReadStream(filePath).pipe(res);
   });
 }
 
@@ -242,6 +262,10 @@ function extractSessionCredential(req) {
 }
 
 function getClientIp(req) {
+  const nfIp = String(req.headers?.['x-nf-client-connection-ip'] || '').trim();
+  if (nfIp) return nfIp.slice(0, 64);
+  const fwd = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  if (fwd) return fwd.slice(0, 64);
   return String(req.socket?.remoteAddress || 'local').slice(0, 64);
 }
 
@@ -323,7 +347,7 @@ async function lookupCepUpstream(cleanCep) {
   throw lastError || new Error('Serviço de CEP indisponível.');
 }
 
-function createServerFromRepo(repo, options = {}) {
+function createRequestHandler(repo, options = {}) {
   const uploadsDir = options.uploadsDir || DEFAULT_UPLOADS_DIR;
   const storageMode = options.storageMode === 'supabase' ? 'supabase' : 'local';
   const allowedOrigins = options.allowedOrigins || parseAllowedOrigins();
@@ -449,7 +473,7 @@ function createServerFromRepo(repo, options = {}) {
     return true;
   }
 
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = urlObj.pathname;
     const method = String(req.method || 'GET').toUpperCase();
@@ -1063,15 +1087,22 @@ function createServerFromRepo(repo, options = {}) {
         error: status === 500 ? 'Erro interno no servidor.' : err.message,
       });
     }
-  });
+  };
 
-  return { server, repo, uploadsDir };
+  return { handler, repo, uploadsDir };
+}
+
+function createServerFromRepo(repo, options = {}) {
+  const { handler, uploadsDir } = createRequestHandler(repo, options);
+  const server = http.createServer(handler);
+  return { server, handler, repo, uploadsDir };
 }
 
 function createApp(options = {}) {
   const dbPath = options.dbPath || DEFAULT_DB_PATH;
   const legacyOrdersPath =
     options.legacyOrdersPath !== undefined ? options.legacyOrdersPath : DEFAULT_LEGACY_ORDERS;
+  const createDatabase = loadSqliteCreateDatabase();
   const repo = createDatabase({
     dbPath,
     legacyOrdersPath,
@@ -1088,6 +1119,7 @@ async function startServer() {
   if (useSupabase) {
     repo = await createSupabaseDatabase({ sessionSecret: process.env.SESSION_SECRET });
   } else {
+    const createDatabase = loadSqliteCreateDatabase();
     repo = createDatabase({
       dbPath: DEFAULT_DB_PATH,
       legacyOrdersPath: DEFAULT_LEGACY_ORDERS,
@@ -1120,4 +1152,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createApp, startServer };
+module.exports = { createApp, createServerFromRepo, createRequestHandler, startServer };

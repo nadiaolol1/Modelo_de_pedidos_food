@@ -1077,8 +1077,42 @@
       if (params.from) list = list.filter((o) => (o.createdAt || '').slice(0, 10) >= params.from);
       if (params.to) list = list.filter((o) => (o.createdAt || '').slice(0, 10) <= params.to);
       const valid = list.filter((o) => o.status !== 'cancelado');
-      const revenue = Math.round(valid.reduce((s, o) => s + (Number(o.total) || 0), 0) * 100) / 100;
-      const deliveryFees = Math.round(valid.reduce((s, o) => s + (Number(o.deliveryFee) || 0), 0) * 100) / 100;
+      const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+      const revenue = round2(valid.reduce((s, o) => s + (Number(o.total) || 0), 0));
+      const deliveryFees = round2(valid.reduce((s, o) => s + (Number(o.deliveryFee) || 0), 0));
+      const payMap = new Map();
+      const modeMap = new Map();
+      const itemMap = new Map();
+      const dayMap = new Map();
+      for (const o of valid) {
+        const method = o.paymentMethod || 'outro';
+        const pm = payMap.get(method) || { method, count: 0, total: 0 };
+        pm.count += 1;
+        pm.total += Number(o.total) || 0;
+        payMap.set(method, pm);
+
+        const dmKey = o.deliveryMode || 'entrega';
+        const dm = modeMap.get(dmKey) || { mode: dmKey, count: 0, total: 0 };
+        dm.count += 1;
+        dm.total += Number(o.total) || 0;
+        modeMap.set(dmKey, dm);
+
+        const day = String(o.createdAt || '').slice(0, 10);
+        if (day) {
+          const dy = dayMap.get(day) || { day, orders: 0, revenue: 0 };
+          dy.orders += 1;
+          dy.revenue += Number(o.total) || 0;
+          dayMap.set(day, dy);
+        }
+
+        for (const it of o.items || []) {
+          const name = it.name || 'Item';
+          const im = itemMap.get(name) || { name, qty: 0, total: 0 };
+          im.qty += Number(it.qty) || 0;
+          im.total += Number(it.lineTotal) || 0;
+          itemMap.set(name, im);
+        }
+      }
       return {
         totalOrders: list.length,
         completedOrders: list.filter((o) => o.status === 'concluido').length,
@@ -1086,11 +1120,23 @@
         cancelledOrders: list.filter((o) => o.status === 'cancelado').length,
         revenue,
         deliveryFees,
-        averageTicket: valid.length ? Math.round((revenue / valid.length) * 100) / 100 : 0,
-        byPayment: [],
-        byDeliveryMode: [],
-        topItems: [],
-        daily: [],
+        averageTicket: valid.length ? round2(revenue / valid.length) : 0,
+        byPayment: [...payMap.values()]
+          .map((r) => ({ method: r.method, count: r.count, total: round2(r.total) }))
+          .sort((a, b) => b.total - a.total),
+        byDeliveryMode: [...modeMap.values()].map((r) => ({
+          mode: r.mode,
+          count: r.count,
+          total: round2(r.total),
+        })),
+        topItems: [...itemMap.values()]
+          .map((r) => ({ name: r.name, qty: r.qty, total: round2(r.total) }))
+          .sort((a, b) => b.qty - a.qty || b.total - a.total)
+          .slice(0, 10),
+        daily: [...dayMap.values()]
+          .map((r) => ({ day: r.day, orders: r.orders, revenue: round2(r.revenue) }))
+          .sort((a, b) => b.day.localeCompare(a.day))
+          .slice(0, 14),
       };
     },
 

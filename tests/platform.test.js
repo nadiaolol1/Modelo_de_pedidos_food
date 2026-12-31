@@ -660,4 +660,159 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
       fs.rmSync(cepTmp, { recursive: true, force: true });
     }
   });
+
+  await t.test('10. Clientes com busca, filtro por data e Análise & Ganhos', async () => {
+    const custBlocked = await jsonReq(baseUrl, 'GET', '/api/stores/lu-burguers/customers?q=Ana', {
+      cookie: cust1Cookie,
+    });
+    assert.equal(custBlocked.status, 403);
+
+    const custSearch = await jsonReq(baseUrl, 'GET', '/api/stores/lu-burguers/customers?q=Ana', {
+      cookie: luOwnerCookie,
+    });
+    assert.equal(custSearch.status, 200);
+    assert.ok(custSearch.json.length >= 1);
+    assert.ok(custSearch.json[0].orderCount >= 1);
+    assert.equal(typeof custSearch.json[0].completedCount, 'number');
+    assert.equal(typeof custSearch.json[0].lastOrderCode, 'string');
+    assert.equal(typeof custSearch.json[0].totalSpent, 'number');
+
+    const analyticsBlocked = await jsonReq(baseUrl, 'GET', '/api/stores/lu-burguers/analytics', {
+      cookie: cust1Cookie,
+    });
+    assert.equal(analyticsBlocked.status, 403);
+
+    const analytics = await jsonReq(
+      baseUrl,
+      'GET',
+      '/api/stores/lu-burguers/analytics?from=2026-01-01&to=2026-12-31',
+      { cookie: luOwnerCookie }
+    );
+    assert.equal(analytics.status, 200);
+    assert.ok(analytics.json.totalOrders >= 2);
+    assert.ok(analytics.json.revenue > 0);
+    assert.equal(typeof analytics.json.deliveryFees, 'number');
+    assert.equal(typeof analytics.json.averageTicket, 'number');
+    assert.ok(Array.isArray(analytics.json.byPayment));
+    assert.ok(Array.isArray(analytics.json.byDeliveryMode));
+    assert.ok(Array.isArray(analytics.json.topItems));
+    assert.ok(Array.isArray(analytics.json.daily));
+
+    const rangedOrders = await jsonReq(
+      baseUrl,
+      'GET',
+      '/api/stores/lu-burguers/orders?from=2026-01-01&to=2026-12-31',
+      { cookie: luOwnerCookie }
+    );
+    assert.equal(rangedOrders.status, 200);
+    assert.ok(rangedOrders.json.length >= 2);
+  });
+
+  await t.test('11. Adaptador Netlify Functions BFF e build isolado dist/', async () => {
+    const { createNetlifyHandler } = require('../netlify/functions/api.js');
+    const { buildNetlifyDist } = require('../scripts/build-netlify.js');
+
+    // Configured handler backed by local test repo
+    const fnHandler = createNetlifyHandler({
+      repo,
+      storageMode: 'local',
+      uploadsDir,
+      rateLimitDisabled: true,
+    });
+
+    const healthRes = await fnHandler({
+      httpMethod: 'GET',
+      path: '/.netlify/functions/api/api/health',
+      headers: { host: 'example.netlify.app' },
+    });
+    assert.equal(healthRes.statusCode, 200);
+    assert.deepEqual(JSON.parse(healthRes.body), { ok: true });
+
+    const loginRes = await fnHandler({
+      httpMethod: 'POST',
+      path: '/.netlify/functions/api/api/auth/login',
+      headers: {
+        host: 'example.netlify.app',
+        'content-type': 'application/json',
+        'x-requested-with': 'XMLHttpRequest',
+        'x-forwarded-proto': 'https',
+      },
+      body: JSON.stringify({ email: 'loja@luburguers.com', password: testStorePass }),
+    });
+    assert.equal(loginRes.statusCode, 200);
+    const loginBody = JSON.parse(loginRes.body);
+    assert.equal(loginBody.token, undefined);
+    const setCookies =
+      loginRes.multiValueHeaders?.['Set-Cookie'] ||
+      (loginRes.headers?.['Set-Cookie'] ? [loginRes.headers['Set-Cookie']] : []);
+    assert.ok(setCookies.length > 0, 'Login response must include Set-Cookie');
+    assert.ok(setCookies[0].includes('HttpOnly'));
+    assert.ok(setCookies[0].includes('SameSite=Strict'));
+    const cookiePair = setCookies[0].split(';')[0];
+
+    const analyticsRes = await fnHandler({
+      httpMethod: 'GET',
+      path: '/.netlify/functions/api/api/stores/lu-burguers/analytics',
+      headers: {
+        host: 'example.netlify.app',
+        cookie: cookiePair,
+      },
+    });
+    assert.equal(analyticsRes.statusCode, 200);
+    assert.ok(JSON.parse(analyticsRes.body).totalOrders >= 2);
+
+    const imgRes = await fnHandler({
+      httpMethod: 'GET',
+      path: `/.netlify/functions/api/${uploadedUrl}`,
+      headers: { host: 'example.netlify.app' },
+    });
+    assert.equal(imgRes.statusCode, 200);
+    assert.equal(imgRes.isBase64Encoded, true);
+    assert.equal(imgRes.headers['Content-Type'], 'image/png');
+    const decoded = Buffer.from(imgRes.body, 'base64');
+    assert.equal(decoded[0], 0x89);
+    assert.equal(decoded[1], 0x50);
+    assert.equal(decoded[2], 0x4e);
+    assert.equal(decoded[3], 0x47);
+
+    // Unconfigured Supabase falls back cleanly with 503 and zero leak
+    const unconfHandler = createNetlifyHandler({ supabaseConfigured: false });
+    const unconfHealth = await unconfHandler({
+      httpMethod: 'GET',
+      path: '/api/health',
+      headers: { host: 'example.netlify.app' },
+    });
+    assert.equal(unconfHealth.statusCode, 503);
+    assert.deepEqual(JSON.parse(unconfHealth.body), { ok: false });
+
+    // Isolated dist/ build contains strictly public frontend assets
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'lu-netlify-dist-'));
+    try {
+      buildNetlifyDist(tmpDist);
+      for (const pub of [
+        'index.html',
+        'styles.css',
+        'app.js',
+        'menu-data.js',
+        'store-client.js',
+        '404.html',
+        path.join('img', 'burger_solo.png'),
+      ]) {
+        assert.ok(fs.existsSync(path.join(tmpDist, pub)), `Missing public asset in dist: ${pub}`);
+      }
+      for (const priv of [
+        'server.js',
+        'db.js',
+        'supabase-db.js',
+        'supabase-client.js',
+        'security.js',
+        'package.json',
+        '.env.local',
+      ]) {
+        assert.equal(fs.existsSync(path.join(tmpDist, priv)), false, `Private file leaked into dist: ${priv}`);
+      }
+    } finally {
+      fs.rmSync(tmpDist, { recursive: true, force: true });
+    }
+  });
 });

@@ -454,9 +454,16 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     const dockerfilePath = path.join(ROOT, 'Dockerfile');
     const renderPath = path.join(ROOT, 'render.yaml');
     const deployDocPath = path.join(ROOT, 'DEPLOY.md');
+    const netlifyTomlPath = path.join(ROOT, 'netlify.toml');
+    const netlifyFnPath = path.join(ROOT, 'netlify', 'functions', 'api.js');
+    const buildNetlifyPath = path.join(ROOT, 'scripts', 'build-netlify.js');
+    const supabaseDbPath = path.join(ROOT, 'supabase-db.js');
     assert.ok(fs.existsSync(dockerfilePath), 'Dockerfile must exist');
     assert.ok(fs.existsSync(renderPath), 'render.yaml must exist');
     assert.ok(fs.existsSync(deployDocPath), 'DEPLOY.md must exist');
+    assert.ok(fs.existsSync(netlifyTomlPath), 'netlify.toml must exist');
+    assert.ok(fs.existsSync(netlifyFnPath), 'netlify/functions/api.js must exist');
+    assert.ok(fs.existsSync(buildNetlifyPath), 'scripts/build-netlify.js must exist');
 
     const dockerfile = fs.readFileSync(dockerfilePath, 'utf8');
     assert.ok(/USER\s+node/i.test(dockerfile), 'Dockerfile must run as non-root node user');
@@ -468,10 +475,28 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     assert.ok(renderYaml.includes('generateValue: true'));
     assert.ok(renderYaml.includes('sync: false'));
 
+    const netlifyToml = fs.readFileSync(netlifyTomlPath, 'utf8');
+    assert.ok(/publish\s*=\s*"dist"/.test(netlifyToml), 'netlify.toml must publish isolated dist/ (not .)');
+    assert.ok(/command\s*=\s*"npm run build:netlify"/.test(netlifyToml));
+    assert.ok(netlifyToml.includes('/.netlify/functions/api/api/:splat'));
+    assert.ok(netlifyToml.includes('/.netlify/functions/api/uploads/:splat'));
+    assert.ok(netlifyToml.includes('Content-Security-Policy'));
+    assert.ok(netlifyToml.includes("connect-src 'self'"));
+    assert.ok(netlifyToml.includes('X-Content-Type-Options = "nosniff"'));
+    assert.ok(netlifyToml.includes('Cross-Origin-Opener-Policy = "same-origin"'));
+
+    const supabaseDbSrc = fs.readFileSync(supabaseDbPath, 'utf8');
+    assert.ok(supabaseDbSrc.includes('getStoreAnalytics'), 'supabase-db.js must implement getStoreAnalytics');
+    assert.ok(supabaseDbSrc.includes('listStoreCustomers'), 'supabase-db.js must implement listStoreCustomers');
+    assert.ok(supabaseDbSrc.includes("q.gte('created_at'"), 'supabase-db.js must support date range filter');
+
     for (const [name, content] of [
       ['Dockerfile', dockerfile],
       ['render.yaml', renderYaml],
       ['DEPLOY.md', fs.readFileSync(deployDocPath, 'utf8')],
+      ['netlify.toml', netlifyToml],
+      ['netlify/functions/api.js', fs.readFileSync(netlifyFnPath, 'utf8')],
+      ['scripts/build-netlify.js', fs.readFileSync(buildNetlifyPath, 'utf8')],
     ]) {
       assert.equal(/sb_publishable_[A-Za-z0-9_-]{12,}/.test(content), false, `Real key in ${name}`);
       assert.equal(/sb_secret_[A-Za-z0-9_-]{12,}/.test(content), false, `Real secret in ${name}`);

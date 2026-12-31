@@ -1,4 +1,4 @@
-# Deploy Gratuito em Produção (Render + Supabase)
+# Deploy Gratuito em Produção (Netlify ou Render + Supabase)
 
 Este guia coloca a plataforma **Lu Burguers** online em um link HTTPS público **salvando tudo no Supabase PostgreSQL e Supabase Storage**, sem expor nenhuma chave, URL interna ou API no navegador.
 
@@ -12,31 +12,40 @@ Este guia coloca a plataforma **Lu Burguers** online em um link HTTPS público *
 
 ---
 
-## Passo 2 — Subir o servidor BFF grátis no Render (Blueprint)
+## Opção A — Deploy completo no Netlify + Supabase (Site + API BFF)
+
+O repositório já está configurado com `netlify.toml`, build isolado `dist/` (`scripts/build-netlify.js` — copia **somente** HTML/CSS/JS públicos e `img/`, com `404.html` próprio) e a **Netlify Function BFF** (`netlify/functions/api.js`) que atende `/api/*` e `/uploads/*` via Supabase privado.
+
+1. Acesse https://app.netlify.com e clique em **Add new site → Import an existing project** → selecione `nadiaolol1/Modelo_de_pedidos_food` (branch `main`).
+2. O Netlify lerá automaticamente o `netlify.toml`:
+   - **Build command:** `npm run build:netlify`
+   - **Publish directory:** `dist`
+   - **Functions directory:** `netlify/functions`
+3. Em **Site configuration → Environment variables**, cadastre as **6 variáveis secretas** (nenhuma delas vai para o GitHub):
+   - `SUPABASE_URL`: URL HTTPS do seu projeto no Supabase
+   - `SUPABASE_PUBLISHABLE_KEY`: chave *publishable* do Supabase
+   - `SUPABASE_SECRET_KEY`: chave secreta do servidor (**Project Settings → API → Secret / `service_role`**)
+   - `SESSION_SECRET`: string aleatória longa (ex.: 64 caracteres hex) para assinar cookies `HttpOnly`
+   - `PLATFORM_ADMIN_PASSWORD`: senha forte para a conta **Gestão da Plataforma** (`admin@plataforma.com`)
+   - `DEFAULT_STORE_PASSWORD`: senha forte para a conta **Loja** (`loja@luburguers.com`)
+   - *(Opcional)* `ALLOW_DEMO_MODE`: `"false"` em produção (padrão seguro)
+4. Clique em **Deploy site**.
+
+> Enquanto `SUPABASE_SECRET_KEY` não estiver configurada, `GET /api/health` responde `503 { "ok": false }` sem vazar detalhes, e o frontend cai automaticamente para o modo vitrine offline. Assim que salvar as variáveis e disparar **Trigger deploy**, pedidos, clientes, análises, chat e fotos passam a salvar diretamente no **Supabase**.
+
+---
+
+## Opção B — Servidor Node.js contínuo no Render (Docker + Blueprint)
 
 1. Crie uma conta gratuita em https://render.com usando seu GitHub.
 2. Clique em **New → Blueprint** e selecione o repositório `nadiaolol1/Modelo_de_pedidos_food`.
 3. O Render lerá automaticamente o arquivo `render.yaml` (`Dockerfile` não-root + health check `/api/health` + `SESSION_SECRET` gerado automaticamente).
-4. Preencha as **5 variáveis secretas** solicitadas pelo painel do Render (nenhuma delas vai para o GitHub):
-   - `SUPABASE_URL`: URL HTTPS do seu projeto no Supabase
-   - `SUPABASE_PUBLISHABLE_KEY`: chave *publishable* do Supabase
-   - `SUPABASE_SECRET_KEY`: chave secreta do servidor (**Project Settings → API → Secret / `service_role`**)
-   - `PLATFORM_ADMIN_PASSWORD`: senha forte para a conta **Gestão da Plataforma** (`admin@plataforma.com`)
-   - `DEFAULT_STORE_PASSWORD`: senha forte para a conta **Loja** (`loja@luburguers.com`)
+4. Preencha as **5 variáveis secretas** solicitadas pelo painel do Render:
+   - `SUPABASE_URL`
+   - `SUPABASE_PUBLISHABLE_KEY`
+   - `SUPABASE_SECRET_KEY`
+   - `PLATFORM_ADMIN_PASSWORD`
+   - `DEFAULT_STORE_PASSWORD`
 5. Clique em **Apply / Deploy** e aguarde ~2 minutos.
 
-O Render gerará um link público HTTPS (ex.: `https://lu-burguers-plataforma.onrender.com`). A partir daí:
-- Tudo que você testar (pedidos, edição de lanches, ingredientes, regiões de frete, chat e **upload de fotos**) será gravado diretamente no **Supabase**!
-- Toda nova atualização enviada para a branch `main` no GitHub faz redeploy automático.
-
----
-
-## Passo 3 — Fechar o Modo Teste ao abrir para clientes reais
-
-Enquanto estiver testando, `ALLOW_DEMO_MODE` está como `"true"` no `render.yaml` para exibir os botões **Usar como Usuário** e **Usar como Loja**.
-
-Quando for divulgar para clientes finais:
-1. No painel do Render → **Environment**, altere `ALLOW_DEMO_MODE` para `"false"` e salve.
-2. Os botões de modo teste somem automaticamente e a rota `POST /api/auth/demo` passa a retornar `403`.
-
-> **Observação do plano gratuito:** o Render pode hibernar após ~15 min sem acessos; a primeira abertura leva alguns segundos para acordar o container. O GitHub Pages (`https://nadiaolol1.github.io/Modelo_de_pedidos_food/`) continua disponível como vitrine estática com envio direto ao WhatsApp.
+> **Observação dos planos gratuitos:** o Render pode hibernar após ~15 min sem acessos; no Netlify Functions a API sobe sob demanda. O GitHub Pages (`https://nadiaolol1.github.io/Modelo_de_pedidos_food/`) continua disponível como vitrine estática com envio direto ao WhatsApp.

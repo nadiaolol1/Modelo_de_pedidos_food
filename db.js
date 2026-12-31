@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { DatabaseSync } = require('node:sqlite');
 const {
   DEFAULT_STORE_CONFIG,
   DEFAULT_STORE_PHOTOS,
@@ -78,6 +77,7 @@ function storePrefixFromSlug(slug) {
 }
 
 function createDatabase({ dbPath, legacyOrdersPath, sessionSecret } = {}) {
+  const { DatabaseSync } = require('node:sqlite');
   const hmacSecret = sessionSecret || process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
   const resolvedDbPath =
     dbPath || path.join(__dirname, 'data', 'platform.db');
