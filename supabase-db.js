@@ -882,37 +882,170 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
     return getOrderById(storeId, orderId);
   }
 
-  async function updateOrderStatus(storeId, orderId, patch, actor) {
-    const existing = await getOrderById(storeId, orderId);
-    if (!existing) throw Object.assign(new Error('Pedido não encontrado.'), { status: 404 });
+  async function getCachedStoreCfg(storeId) {
+    const store = await getStoreById(storeId);
+    if (!store) return null;
+    const cachedBoot = bootstrapBySlugCache.get(store.slug);
+    const products =
+      cachedBoot && cachedBoot.expiresAt > Date.now()
+        ? cachedBoot.value.products
+        : await listStoreProducts(storeId);
+    return buildStoreWithPrep(store, products);
+  }
+
+  function mapOrderItems(items) {
+    return (items || []).map((it) => ({
+      id: it.product_id,
+      name: it.product_name,
+      qty: it.qty,
+      basePrice: it.base_price === null ? null : Number(it.base_price),
+      unitPrice: it.unit_price === null ? null : Number(it.unit_price),
+      lineTotal: Number(it.line_total) || 0,
+      extras: it.extras_json || [],
+      removedIngredients: it.removed_ingredients_json || [],
+      notes: it.notes || '',
+      image: it.image_json || { type: 'img', src: 'img/hero.jpg' },
+    }));
+  }
+
+  function mapOrderHistory(hist) {
+    return (hist || []).map((h) => ({
+      id: h.id,
+      fromStatus: h.from_status,
+      toStatus: h.to_status,
+      actorRole: h.actor_role,
+      note: h.note || '',
+      changedAt: h.changed_at,
+    }));
+  }
+
+  async function updateOrderStatus(storeId, orderId, patch, actor, existingOrder = null) {
     if (patch.status && !VALID_STATUSES.includes(patch.status)) {
       throw Object.assign(new Error('Status inválido.'), { status: 400 });
     }
+
+    let existing = existingOrder;
+    let cfg = null;
+
+    if (!existing) {
+      const [rowRes, itemsRes, histRes, storeCfg] = await Promise.all([
+        supabase.from('orders').select('*').eq('store_id', storeId).eq('id', orderId).maybeSingle(),
+        supabase.from('order_items').select('*').eq('order_id', orderId).order('id'),
+        supabase.from('order_status_history').select('*').eq('order_id', orderId).order('id'),
+        getCachedStoreCfg(storeId),
+      ]);
+      const row = rowRes.data;
+      if (!row) throw Object.assign(new Error('Pedido não encontrado.'), { status: 404 });
+      cfg = storeCfg;
+      existing = {
+        id: row.id,
+        storeId: row.store_id,
+        orderNumber: row.order_number,
+        code: row.code,
+        customer: { name: row.customer_name, phone: row.customer_phone },
+        deliveryMode: row.delivery_mode,
+        deliveryZoneId: row.delivery_zone_id || '',
+        deliveryZoneName: row.delivery_zone_name || '',
+        address: row.address || '',
+        paymentMethod: row.payment_method,
+        changeFor: row.change_for || '',
+        subtotal: Number(row.subtotal) || 0,
+        deliveryFee: Number(row.delivery_fee) || 0,
+        total: Number(row.total) || 0,
+        hasConsultItems: Boolean(row.has_consult_items),
+        status: row.status,
+        etaMinutes: row.eta_minutes || '',
+        storeNote: row.store_note || '',
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        items: mapOrderItems(itemsRes.data),
+        history: mapOrderHistory(histRes.data),
+      };
+    }
+
+    if (!existing) throw Object.assign(new Error('Pedido não encontrado.'), { status: 404 });
     if (actor?.role === 'customer' && (patch.status !== 'cancelado' || existing.status !== 'novo')) {
       throw Object.assign(new Error('Operação não permitida.'), { status: 403 });
     }
+
     const nextStatus = patch.status || existing.status;
-    must(
-      await supabase
+    const nextEta =
+      actor?.role !== 'customer' && patch.etaMinutes !== undefined
+        ? sanitizeText(patch.etaMinutes, 20)
+        : existing.etaMinutes;
+    const nextNote =
+      actor?.role !== 'customer' && patch.storeNote !== undefined
+        ? sanitizeText(patch.storeNote, 180)
+        : existing.storeNote;
+
+    const writeOps = [
+      supabase
         .from('orders')
         .update({
           status: nextStatus,
-          eta_minutes: actor?.role !== 'customer' && patch.etaMinutes !== undefined ? sanitizeText(patch.etaMinutes, 20) : existing.etaMinutes,
-          store_note: actor?.role !== 'customer' && patch.storeNote !== undefined ? sanitizeText(patch.storeNote, 180) : existing.storeNote,
+          eta_minutes: nextEta,
+          store_note: nextNote,
         })
         .eq('id', orderId)
         .eq('store_id', storeId)
-    );
+        .select('*')
+        .single(),
+    ];
     if (nextStatus !== existing.status) {
-      await supabase.from('order_status_history').insert({
-        order_id: orderId,
-        from_status: existing.status,
-        to_status: nextStatus,
-        actor_role: actor?.role || 'store_owner',
-        note: `Status alterado para ${ORDER_STATUSES[nextStatus]?.label || nextStatus}`,
-      });
+      writeOps.push(
+        supabase
+          .from('order_status_history')
+          .insert({
+            order_id: orderId,
+            from_status: existing.status,
+            to_status: nextStatus,
+            actor_role: actor?.role || 'store_owner',
+            note: `Status alterado para ${ORDER_STATUSES[nextStatus]?.label || nextStatus}`,
+          })
+          .select('*')
+          .single()
+      );
     }
-    return getOrderById(storeId, orderId);
+    if (!cfg) writeOps.push(getCachedStoreCfg(storeId));
+
+    const results = await Promise.all(writeOps);
+    const updatedRow = must(results[0]);
+    let nextHist = existing.history || [];
+    let idx = 1;
+    if (nextStatus !== existing.status) {
+      const hRow = results[idx]?.data;
+      if (hRow) nextHist = [...nextHist, ...mapOrderHistory([hRow])];
+      idx += 1;
+    }
+    if (!cfg) cfg = results[idx];
+
+    return decorateOrder(
+      {
+        id: updatedRow.id,
+        storeId: updatedRow.store_id,
+        orderNumber: updatedRow.order_number,
+        code: updatedRow.code,
+        customer: { name: updatedRow.customer_name, phone: updatedRow.customer_phone },
+        deliveryMode: updatedRow.delivery_mode,
+        deliveryZoneId: updatedRow.delivery_zone_id || '',
+        deliveryZoneName: updatedRow.delivery_zone_name || '',
+        address: updatedRow.address || '',
+        paymentMethod: updatedRow.payment_method,
+        changeFor: updatedRow.change_for || '',
+        subtotal: Number(updatedRow.subtotal) || 0,
+        deliveryFee: Number(updatedRow.delivery_fee) || 0,
+        total: Number(updatedRow.total) || 0,
+        hasConsultItems: Boolean(updatedRow.has_consult_items),
+        status: updatedRow.status,
+        etaMinutes: updatedRow.eta_minutes || '',
+        storeNote: updatedRow.store_note || '',
+        createdAt: updatedRow.created_at,
+        updatedAt: updatedRow.updated_at,
+        items: existing.items || [],
+        history: nextHist,
+      },
+      cfg
+    );
   }
 
   await ensureSeed();
@@ -1238,7 +1371,16 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
     editOrder,
     updateOrderStatus,
     async deleteOrder(storeId, orderId) {
-      must(await supabase.from('orders').delete().eq('id', orderId).eq('store_id', storeId));
+      const deleted = must(
+        await supabase
+          .from('orders')
+          .delete()
+          .eq('id', orderId)
+          .eq('store_id', storeId)
+          .select('id')
+          .maybeSingle()
+      );
+      if (!deleted) throw Object.assign(new Error('Pedido não encontrado.'), { status: 404 });
       return { ok: true };
     },
     async listStoreCustomers(storeId, query = '') {

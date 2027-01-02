@@ -116,6 +116,28 @@
   let chatInFlight = null;
   let lastOrdersAt = 0;
   let lastChatAt = 0;
+  const pendingStatusOrderIds = new Set();
+
+  function renderOrdersViews() {
+    renderBadges();
+    if (state.view === 'orders') renderOrdersView();
+    if (state.view === 'storePanel' && state.storeTab === 'orders') renderStorePanel();
+  }
+
+  function upsertOrderInState(order) {
+    if (!order || !order.id) return;
+    const idx = state.orders.findIndex((o) => o.id === order.id);
+    if (idx === -1) state.orders.unshift(order);
+    else state.orders[idx] = order;
+    lastOrdersAt = Date.now();
+    renderOrdersViews();
+  }
+
+  function removeOrderInState(orderId) {
+    state.orders = state.orders.filter((o) => o.id !== orderId);
+    lastOrdersAt = Date.now();
+    renderOrdersViews();
+  }
 
   const BOOT_CACHE_PREFIX = 'lu_boot_cache_v1_';
   const FETCH_FRESH_MS = 4000;
@@ -846,13 +868,13 @@
     if (API.getMode() !== 'api') return;
     pollTimer = setInterval(() => {
       if (document.hidden || !state.user) return;
-      if (state.view === 'orders') loadOrders();
-      if (state.view === 'chat') loadChatData();
+      if (state.view === 'orders') loadOrders(true);
+      if (state.view === 'chat') loadChatData(true);
       if (state.view === 'storePanel') {
         loadOrders(true);
         loadChatData(true);
       }
-    }, 20000);
+    }, 8000);
   }
 
   function stopPolling() {
@@ -1528,7 +1550,7 @@
       state.checkoutSubmitting = false;
       saveBag();
       closeBagDrawer();
-      await loadOrders();
+      upsertOrderInState(order);
       openConfirmModal(order);
     } catch (err) {
       state.checkoutSubmitting = false;
@@ -2996,12 +3018,20 @@
         }, 4000);
         return;
       }
+      const prevOrder = state.orders.find((o) => o.id === id);
+      const prevSnap = prevOrder ? { ...prevOrder } : null;
+      if (prevOrder) {
+        prevOrder.status = 'cancelado';
+        lastOrdersAt = Date.now();
+      }
+      state.pendingCancelOrderId = '';
+      renderOrdersViews();
       try {
-        await API.updateOrderStatus(state.activeSlug, id, { status: 'cancelado' });
-        state.pendingCancelOrderId = '';
+        const updated = await API.updateOrderStatus(state.activeSlug, id, { status: 'cancelado' });
+        upsertOrderInState(updated);
         showToast('Pedido cancelado.');
-        await loadOrders();
       } catch (err) {
+        if (prevSnap) upsertOrderInState(prevSnap);
         showToast(err.message);
       }
       return;
@@ -3092,12 +3122,24 @@
     const statusBtn = e.target.closest('[data-set-status]');
     if (statusBtn) {
       const [id, st] = statusBtn.dataset.setStatus.split('|');
+      if (pendingStatusOrderIds.has(id)) return;
+      const cur = state.orders.find((o) => o.id === id);
+      const prevSnap = cur ? { ...cur } : null;
+      pendingStatusOrderIds.add(id);
+      if (cur) {
+        cur.status = st;
+        lastOrdersAt = Date.now();
+        renderOrdersViews();
+      }
       try {
-        await API.updateOrderStatus(state.activeSlug, id, { status: st });
+        const updated = await API.updateOrderStatus(state.activeSlug, id, { status: st });
+        upsertOrderInState(updated);
         showToast(`Status atualizado: ${M.ORDER_STATUSES[st]?.label || st}`);
-        await loadOrders();
       } catch (err) {
+        if (prevSnap) upsertOrderInState(prevSnap);
         showToast(err.message);
+      } finally {
+        pendingStatusOrderIds.delete(id);
       }
       return;
     }
@@ -3109,12 +3151,15 @@
         renderStorePanelBody();
         return;
       }
+      const prevOrders = state.orders.slice();
+      state.pendingDeleteOrderId = '';
+      removeOrderInState(id);
       try {
         await API.deleteOrder(state.activeSlug, id);
-        state.pendingDeleteOrderId = '';
         showToast('Pedido excluído.');
-        await loadOrders();
       } catch (err) {
+        state.orders = prevOrders;
+        renderOrdersViews();
         showToast(err.message);
       }
       return;
@@ -3126,9 +3171,14 @@
       state.activeChatPhone = phone;
       state.activeChatName = name || 'Cliente';
       renderStorePanel();
-      await loadChatData();
-      await API.markMessagesRead(state.activeSlug, phone);
-      await loadChatData();
+      await Promise.all([loadChatData(true), API.markMessagesRead(state.activeSlug, phone).catch(() => {})]);
+      const t = state.chatThreads.find((x) => x.customerPhone === phone);
+      if (t && t.unreadCount > 0) {
+        state.chatUnreadCount = Math.max(0, state.chatUnreadCount - t.unreadCount);
+        t.unreadCount = 0;
+        renderBadges();
+        if (state.view === 'storePanel' && state.storeTab === 'messages') renderStorePanelBody();
+      }
       return;
     }
     const selThread = e.target.closest('[data-select-thread]');
@@ -3136,9 +3186,14 @@
       const [phone, name] = selThread.dataset.selectThread.split('|');
       state.activeChatPhone = phone;
       state.activeChatName = name || 'Cliente';
-      await loadChatData();
-      await API.markMessagesRead(state.activeSlug, phone);
-      await loadChatData();
+      await Promise.all([loadChatData(true), API.markMessagesRead(state.activeSlug, phone).catch(() => {})]);
+      const t = state.chatThreads.find((x) => x.customerPhone === phone);
+      if (t && t.unreadCount > 0) {
+        state.chatUnreadCount = Math.max(0, state.chatUnreadCount - t.unreadCount);
+        t.unreadCount = 0;
+        renderBadges();
+        if (state.view === 'storePanel' && state.storeTab === 'messages') renderStorePanelBody();
+      }
       return;
     }
 
@@ -3366,8 +3421,7 @@
     if (e.target.id === 'storeSwitchSelect') {
       await loadBootstrap(e.target.value);
       if (state.user) {
-        await loadOrders();
-        await loadChatData();
+        await Promise.all([loadOrders(true), loadChatData(true)]);
       }
       if (state.view === 'storePanel') renderStorePanel();
       return;
@@ -3699,7 +3753,7 @@
     if (e.target.id === 'editOrderForm' && state.editingOrder) {
       e.preventDefault();
       try {
-        await API.editOrder(state.activeSlug, state.editingOrder.id, {
+        const updated = await API.editOrder(state.activeSlug, state.editingOrder.id, {
           deliveryMode: state.editingOrder.deliveryMode,
           deliveryZoneId: state.editingOrder.deliveryZoneId,
           cep: state.editingOrder.cep || '',
@@ -3715,7 +3769,7 @@
           })),
         });
         closeEditOrderModal();
-        await loadOrders();
+        upsertOrderInState(updated);
         showToast('Pedido atualizado!');
       } catch (err) {
         showToast(err.message);
@@ -3728,9 +3782,13 @@
       const bodyText = (inp?.value || '').trim();
       if (!bodyText) return;
       try {
-        await API.sendMessage(state.activeSlug, { body: bodyText });
+        const msg = await API.sendMessage(state.activeSlug, { body: bodyText });
         inp.value = '';
-        await loadChatData();
+        if (msg && msg.id) {
+          state.chatMessages.push(msg);
+          if (state.view === 'chat') renderChatView();
+        }
+        loadChatData(true);
       } catch (err) {
         showToast(err.message);
       }
@@ -3742,13 +3800,17 @@
       const bodyText = (inp?.value || '').trim();
       if (!bodyText) return;
       try {
-        await API.sendMessage(state.activeSlug, {
+        const msg = await API.sendMessage(state.activeSlug, {
           customerPhone: state.activeChatPhone,
           customerName: state.activeChatName,
           body: bodyText,
         });
         inp.value = '';
-        await loadChatData();
+        if (msg && msg.id) {
+          state.chatMessages.push(msg);
+          if (state.view === 'storePanel' && state.storeTab === 'messages') renderStorePanelBody();
+        }
+        loadChatData(true);
       } catch (err) {
         showToast(err.message);
       }
