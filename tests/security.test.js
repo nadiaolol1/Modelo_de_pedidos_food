@@ -127,6 +127,7 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
       '/.env',
       '/.env.local',
       '/.env.example',
+      '/app-handler.js',
       '/server.js',
       '/db.js',
       '/security.js',
@@ -323,6 +324,7 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
       'app.js',
       'store-client.js',
       'menu-data.js',
+      'app-handler.js',
       'db.js',
       'server.js',
       'security.js',
@@ -503,14 +505,30 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     assert.ok(supabaseDbSrc.includes('listStoreCustomers'), 'supabase-db.js must implement listStoreCustomers');
     assert.ok(supabaseDbSrc.includes("q.gte('created_at'"), 'supabase-db.js must support date range filter');
 
+    const netlifyFnSrc = fs.readFileSync(netlifyFnPath, 'utf8');
+    const appHandlerSrc = fs.readFileSync(path.join(ROOT, 'app-handler.js'), 'utf8');
+    const pkgNetlifySrc = fs.readFileSync(pkgNetlifyPath, 'utf8');
+    assert.ok(pkgNetlifySrc.includes("'app-handler.js'"), 'package-netlify.js must include app-handler.js');
+
+    for (const [name, src] of [
+      ['netlify/functions/api.js', netlifyFnSrc],
+      ['app-handler.js', appHandlerSrc],
+      ['supabase-db.js', supabaseDbSrc],
+    ]) {
+      assert.equal(src.includes("require('./db.js')"), false, `${name} must not import db.js`);
+      assert.equal(src.includes("require('../../server.js')"), false, `${name} must not import server.js`);
+      assert.equal(src.includes('node:sqlite'), false, `${name} must not reference node:sqlite`);
+    }
+
     for (const [name, content] of [
       ['Dockerfile', dockerfile],
       ['render.yaml', renderYaml],
       ['DEPLOY.md', fs.readFileSync(deployDocPath, 'utf8')],
       ['netlify.toml', netlifyToml],
-      ['netlify/functions/api.js', fs.readFileSync(netlifyFnPath, 'utf8')],
+      ['netlify/functions/api.js', netlifyFnSrc],
+      ['app-handler.js', appHandlerSrc],
       ['scripts/build-netlify.js', fs.readFileSync(buildNetlifyPath, 'utf8')],
-      ['scripts/package-netlify.js', fs.readFileSync(pkgNetlifyPath, 'utf8')],
+      ['scripts/package-netlify.js', pkgNetlifySrc],
     ]) {
       assert.equal(/sb_publishable_[A-Za-z0-9_-]{12,}/.test(content), false, `Real key in ${name}`);
       assert.equal(/sb_secret_[A-Za-z0-9_-]{12,}/.test(content), false, `Real secret in ${name}`);

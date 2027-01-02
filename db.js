@@ -17,7 +17,13 @@ const {
   decorateOrder,
   buildOrderRecord,
 } = require('./menu-data.js');
-const { sha256Hex, generateSignedToken, verifySignedToken } = require('./security.js');
+const {
+  sha256Hex,
+  generateSignedToken,
+  verifySignedToken,
+  hashPassword,
+  verifyPassword,
+} = require('./security.js');
 
 const VALID_STATUSES = Object.keys(ORDER_STATUSES);
 const VALID_ROLES = ['platform_admin', 'store_owner', 'customer'];
@@ -41,27 +47,6 @@ function safeJsonParse(str, fallback) {
     return JSON.parse(str);
   } catch {
     return fallback;
-  }
-}
-
-function hashPassword(plain) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(plain || ''), salt, 64).toString('hex');
-  return `scrypt$${salt}$${derived}`;
-}
-
-function verifyPassword(plain, stored) {
-  if (!stored || typeof stored !== 'string') return false;
-  const parts = stored.split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-  const [, salt, hashHex] = parts;
-  try {
-    const derived = crypto.scryptSync(String(plain || ''), salt, 64);
-    const expected = Buffer.from(hashHex, 'hex');
-    if (derived.length !== expected.length) return false;
-    return crypto.timingSafeEqual(derived, expected);
-  } catch {
-    return false;
   }
 }
 

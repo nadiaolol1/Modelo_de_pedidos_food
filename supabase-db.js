@@ -1,7 +1,12 @@
 const crypto = require('crypto');
 const { createSupabaseAdminClient } = require('./supabase-client.js');
-const { hashPassword, verifyPassword } = require('./db.js');
-const { sha256Hex, generateSignedToken, verifySignedToken } = require('./security.js');
+const {
+  sha256Hex,
+  generateSignedToken,
+  verifySignedToken,
+  hashPassword,
+  verifyPassword,
+} = require('./security.js');
 const {
   DEFAULT_STORE_CONFIG,
   DEFAULT_STORE_PHOTOS,
@@ -215,101 +220,145 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
   }
 
   async function ensureSeed() {
-    const { data: stores } = await supabase.from('stores').select('id').limit(1);
+    const stores = must(
+      await supabase.from('stores').select('id').limit(1),
+      'Erro ao verificar lojas no banco de dados.'
+    );
     if (!stores || stores.length === 0) {
       const storeId = 'store_lu_burguers';
-      await supabase.from('stores').insert({
-        id: storeId,
-        slug: DEFAULT_STORE_CONFIG.slug,
-        name: DEFAULT_STORE_CONFIG.name,
-        since: DEFAULT_STORE_CONFIG.since,
-        subtitle: DEFAULT_STORE_CONFIG.subtitle,
-        whatsapp: DEFAULT_STORE_CONFIG.whatsapp,
-        phone_landline: DEFAULT_STORE_CONFIG.phoneLandline,
-        instagram: DEFAULT_STORE_CONFIG.instagram,
-        facebook: DEFAULT_STORE_CONFIG.facebook,
-        city: DEFAULT_STORE_CONFIG.city,
-        address: DEFAULT_STORE_CONFIG.address,
-        logo_url: DEFAULT_STORE_CONFIG.logoUrl,
-        banner_url: DEFAULT_STORE_CONFIG.bannerUrl,
-        primary_color: DEFAULT_STORE_CONFIG.primaryColor,
-        rating: DEFAULT_STORE_CONFIG.rating,
-        review_count: DEFAULT_STORE_CONFIG.reviewCount,
-        prep_time_mode: DEFAULT_STORE_CONFIG.prepTimeMode,
-        manual_prep_minutes: DEFAULT_STORE_CONFIG.manualPrepMinutes,
-        delivery_time: DEFAULT_STORE_CONFIG.deliveryTime,
-        pickup_time: DEFAULT_STORE_CONFIG.pickupTime,
-        delivery_fee: DEFAULT_STORE_CONFIG.deliveryFee,
-        promo_text: DEFAULT_STORE_CONFIG.promoText,
-        status_mode: DEFAULT_STORE_CONFIG.statusMode,
-        hours_json: DEFAULT_STORE_CONFIG.hours,
-        plan: 'pro',
-        active: true,
-      });
-      await supabase.from('store_photos').insert(
-        DEFAULT_STORE_PHOTOS.map((p, idx) => ({ id: `photo_lu_${idx + 1}`, store_id: storeId, url: p.url, caption: p.caption, sort_order: idx }))
+      must(
+        await supabase.from('stores').insert({
+          id: storeId,
+          slug: DEFAULT_STORE_CONFIG.slug,
+          name: DEFAULT_STORE_CONFIG.name,
+          since: DEFAULT_STORE_CONFIG.since,
+          subtitle: DEFAULT_STORE_CONFIG.subtitle,
+          whatsapp: DEFAULT_STORE_CONFIG.whatsapp,
+          phone_landline: DEFAULT_STORE_CONFIG.phoneLandline,
+          instagram: DEFAULT_STORE_CONFIG.instagram,
+          facebook: DEFAULT_STORE_CONFIG.facebook,
+          city: DEFAULT_STORE_CONFIG.city,
+          address: DEFAULT_STORE_CONFIG.address,
+          logo_url: DEFAULT_STORE_CONFIG.logoUrl,
+          banner_url: DEFAULT_STORE_CONFIG.bannerUrl,
+          primary_color: DEFAULT_STORE_CONFIG.primaryColor,
+          rating: DEFAULT_STORE_CONFIG.rating,
+          review_count: DEFAULT_STORE_CONFIG.reviewCount,
+          prep_time_mode: DEFAULT_STORE_CONFIG.prepTimeMode,
+          manual_prep_minutes: DEFAULT_STORE_CONFIG.manualPrepMinutes,
+          delivery_time: DEFAULT_STORE_CONFIG.deliveryTime,
+          pickup_time: DEFAULT_STORE_CONFIG.pickupTime,
+          delivery_fee: DEFAULT_STORE_CONFIG.deliveryFee,
+          promo_text: DEFAULT_STORE_CONFIG.promoText,
+          status_mode: DEFAULT_STORE_CONFIG.statusMode,
+          hours_json: DEFAULT_STORE_CONFIG.hours,
+          plan: 'pro',
+          active: true,
+        }),
+        'Erro ao criar loja inicial no banco de dados.'
       );
-      await supabase.from('categories').insert(
-        CATEGORIES.map((c, idx) => ({ id: `cat_lu_${c.id}`, store_id: storeId, slug: c.id, label: c.label, sort_order: idx, active: true }))
+      must(
+        await supabase.from('store_photos').insert(
+          DEFAULT_STORE_PHOTOS.map((p, idx) => ({ id: `photo_lu_${idx + 1}`, store_id: storeId, url: p.url, caption: p.caption, sort_order: idx }))
+        ),
+        'Erro ao criar fotos iniciais no banco de dados.'
       );
-      await supabase.from('addons').insert(
-        ADDONS.map((a, idx) => ({ id: a.id, store_id: storeId, name: a.name, price: a.price, available: true, sort_order: idx }))
+      must(
+        await supabase.from('categories').insert(
+          CATEGORIES.map((c, idx) => ({ id: `cat_lu_${c.id}`, store_id: storeId, slug: c.id, label: c.label, sort_order: idx, active: true }))
+        ),
+        'Erro ao criar categorias iniciais no banco de dados.'
       );
-      await supabase.from('delivery_zones').insert(
-        DEFAULT_DELIVERY_ZONES.map((z, idx) => ({ id: z.id, store_id: storeId, name: z.name, neighborhoods: z.neighborhoods, fee: z.fee, extra_minutes: z.extraMinutes, active: true, sort_order: idx }))
+      must(
+        await supabase.from('addons').insert(
+          ADDONS.map((a, idx) => ({ id: a.id, store_id: storeId, name: a.name, price: a.price, available: true, sort_order: idx }))
+        ),
+        'Erro ao criar adicionais iniciais no banco de dados.'
       );
-      await supabase.from('products').insert(
-        MENU_ITEMS.map((item, idx) => ({
-          id: item.id,
-          store_id: storeId,
-          category_slug: item.category,
-          name: item.name,
-          description: item.description || '',
-          ingredients_json: item.ingredients || [],
-          price: item.price,
-          prep_time_minutes: Number(item.prepTimeMinutes) || 15,
-          image_type: item.image?.type || 'img',
-          image_src: item.image?.src || 'img/hero.jpg',
-          image_pos: item.image?.pos || '50% 50%',
-          image_bg: item.image?.bg || '#1d1916',
-          featured: Boolean(item.featured),
-          allow_extras: item.allowExtras !== false,
-          available: item.available !== false,
-          sort_order: idx,
-        }))
+      must(
+        await supabase.from('delivery_zones').insert(
+          DEFAULT_DELIVERY_ZONES.map((z, idx) => ({ id: z.id, store_id: storeId, name: z.name, neighborhoods: z.neighborhoods, fee: z.fee, extra_minutes: z.extraMinutes, active: true, sort_order: idx }))
+        ),
+        'Erro ao criar regiões de entrega iniciais no banco de dados.'
+      );
+      must(
+        await supabase.from('products').insert(
+          MENU_ITEMS.map((item, idx) => ({
+            id: item.id,
+            store_id: storeId,
+            category_slug: item.category,
+            name: item.name,
+            description: item.description || '',
+            ingredients_json: item.ingredients || [],
+            price: item.price,
+            prep_time_minutes: Number(item.prepTimeMinutes) || 15,
+            image_type: item.image?.type || 'img',
+            image_src: item.image?.src || 'img/hero.jpg',
+            image_pos: item.image?.pos || '50% 50%',
+            image_bg: item.image?.bg || '#1d1916',
+            featured: Boolean(item.featured),
+            allow_extras: item.allowExtras !== false,
+            available: item.available !== false,
+            sort_order: idx,
+          }))
+        ),
+        'Erro ao criar produtos iniciais no banco de dados.'
       );
     }
 
-    const { data: staff } = await supabase
-      .from('users')
-      .select('id')
-      .in('role', ['platform_admin', 'store_owner'])
-      .limit(1);
-    if (!staff || staff.length === 0) {
-      const adminPwd = process.env.PLATFORM_ADMIN_PASSWORD || crypto.randomBytes(18).toString('base64url');
-      const storePwd = process.env.DEFAULT_STORE_PASSWORD || crypto.randomBytes(18).toString('base64url');
-      await supabase.from('users').upsert([
-        {
-          id: 'user_platform_admin',
-          role: 'platform_admin',
-          store_id: null,
-          name: 'Gestão da Plataforma',
-          email: 'admin@plataforma.com',
-          phone: '',
-          password_hash: hashPassword(adminPwd),
-          active: true,
-        },
-        {
-          id: 'user_lu_owner',
-          role: 'store_owner',
-          store_id: 'store_lu_burguers',
-          name: 'Lu Burguers (Loja)',
-          email: 'loja@luburguers.com',
-          phone: DEFAULT_STORE_CONFIG.whatsapp,
-          password_hash: hashPassword(storePwd),
-          active: true,
-        },
-      ]);
+    const adminRows = must(
+      await supabase
+        .from('users')
+        .select('id')
+        .eq('role', 'platform_admin')
+        .limit(1),
+      'Erro ao verificar usuário administrador no banco de dados.'
+    );
+    const adminPwd = String(process.env.PLATFORM_ADMIN_PASSWORD || '');
+    if ((!adminRows || adminRows.length === 0) && adminPwd) {
+      must(
+        await supabase.from('users').upsert([
+          {
+            id: 'user_platform_admin',
+            role: 'platform_admin',
+            store_id: null,
+            name: 'Gestão da Plataforma',
+            email: 'admin@plataforma.com',
+            phone: '',
+            password_hash: hashPassword(adminPwd),
+            active: true,
+          },
+        ]),
+        'Erro ao criar conta administrativa da plataforma.'
+      );
+    }
+
+    const ownerRows = must(
+      await supabase
+        .from('users')
+        .select('id')
+        .eq('role', 'store_owner')
+        .eq('store_id', 'store_lu_burguers')
+        .limit(1),
+      'Erro ao verificar usuário da loja no banco de dados.'
+    );
+    const storePwd = String(process.env.DEFAULT_STORE_PASSWORD || '');
+    if ((!ownerRows || ownerRows.length === 0) && storePwd) {
+      must(
+        await supabase.from('users').upsert([
+          {
+            id: 'user_lu_owner',
+            role: 'store_owner',
+            store_id: 'store_lu_burguers',
+            name: 'Lu Burguers (Loja)',
+            email: 'loja@luburguers.com',
+            phone: DEFAULT_STORE_CONFIG.whatsapp,
+            password_hash: hashPassword(storePwd),
+            active: true,
+          },
+        ]),
+        'Erro ao criar conta inicial da loja.'
+      );
     }
   }
 

@@ -10,6 +10,7 @@ const BUNDLE_FILES = [
   'package-lock.json',
   '.env.example',
   ...PUBLIC_FILES,
+  'app-handler.js',
   'server.js',
   'db.js',
   'env.js',
