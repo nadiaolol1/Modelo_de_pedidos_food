@@ -17,7 +17,7 @@
     <!-- Desktop Fixed Left Sidebar -->
     <aside class="sidebar" aria-label="Navegação principal">
       <button type="button" class="sidebar-brand" data-nav="menu">
-        <span class="brand-mark"><img id="sidebarBrandLogo" src="img/logo_hd.png" alt="Logo da loja"></span>
+        <span class="brand-mark"><img id="sidebarBrandLogo" src="img/logo_hd.png" alt="Logo da loja" width="40" height="40" decoding="async"></span>
         <span class="sidebar-brand-name" id="sidebarBrandName">Lu Burguers</span>
       </button>
 
@@ -114,7 +114,10 @@
               <h2 class="hero-headline">LU <span>BURGUERS</span></h2>
               <p class="hero-slogan">O sabor que você já conhece, agora a um clique de distância!</p>
             </div>
-            <img src="img/burger_solo.png" alt="Hambúrguer artesanal Lu Burguers" class="banner-burger">
+            <picture>
+              <source srcset="img/burger_solo.webp" type="image/webp">
+              <img src="img/burger_solo.png" alt="Hambúrguer artesanal Lu Burguers" class="banner-burger" width="720" height="470" fetchpriority="high" decoding="async">
+            </picture>
           </div>
         </div>
 
@@ -122,7 +125,7 @@
           <div class="store-card" id="storeCard">
             <div class="store-card-top">
               <div class="store-identity">
-                <span class="brand-mark brand-mark-lg"><img id="storeLogoImg" src="img/logo_hd.png" alt="Logo da loja"></span>
+                <span class="brand-mark brand-mark-lg"><img id="storeLogoImg" src="img/logo_hd.png" alt="Logo da loja" width="56" height="56" decoding="async"></span>
                 <div class="store-title-group">
                   <h1 id="storeName">Lu Burguers</h1>
                   <p class="store-subtitle" id="storeSubtitle">Lanches artesanais feitos na hora</p>
@@ -430,8 +433,8 @@
 
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="menu-data.js"></script>
-  <script src="store-client.js"></script>
-  <script src="app.js"></script>
+  <script defer src="menu-data.js"></script>
+  <script defer src="store-client.js"></script>
+  <script defer src="app.js"></script>
 </body>
 </html>
