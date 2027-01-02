@@ -13,8 +13,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
+SECURITY INVOKER
+SET search_path = ''
 AS $$
 BEGIN
   NEW.updated_at = NOW();
@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS public.store_photos (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_store_photos_store ON public.store_photos(store_id, sort_order);
+
 -- 3. Usuários (3 níveis: platform_admin, store_owner, customer)
 CREATE TABLE IF NOT EXISTS public.users (
   id TEXT PRIMARY KEY,
@@ -84,6 +86,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_customer_phone
   ON public.users(role, phone)
   WHERE role = 'customer' AND phone IS NOT NULL AND phone <> '';
 
+CREATE INDEX IF NOT EXISTS idx_users_store ON public.users(store_id);
+
 -- 4. Sessões (armazena APENAS o hash SHA-256 do token assinado HMAC)
 CREATE TABLE IF NOT EXISTS public.sessions (
   token_hash TEXT PRIMARY KEY,
@@ -91,6 +95,8 @@ CREATE TABLE IF NOT EXISTS public.sessions (
   expires_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON public.sessions(user_id);
 
 -- 5. Categorias
 CREATE TABLE IF NOT EXISTS public.categories (
@@ -102,6 +108,8 @@ CREATE TABLE IF NOT EXISTS public.categories (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   UNIQUE (store_id, slug)
 );
+
+CREATE INDEX IF NOT EXISTS idx_categories_store ON public.categories(store_id, sort_order);
 
 -- 6. Produtos
 CREATE TABLE IF NOT EXISTS public.products (
@@ -137,6 +145,8 @@ CREATE TABLE IF NOT EXISTS public.addons (
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE INDEX IF NOT EXISTS idx_addons_store ON public.addons(store_id, sort_order);
+
 -- 8. Regiões de frete
 CREATE TABLE IF NOT EXISTS public.delivery_zones (
   id TEXT PRIMARY KEY,
@@ -148,6 +158,8 @@ CREATE TABLE IF NOT EXISTS public.delivery_zones (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE INDEX IF NOT EXISTS idx_delivery_zones_store ON public.delivery_zones(store_id, sort_order);
 
 -- 9. Pedidos
 CREATE TABLE IF NOT EXISTS public.orders (
@@ -178,6 +190,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
 
 CREATE INDEX IF NOT EXISTS idx_orders_store_created ON public.orders(store_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_store_phone ON public.orders(store_id, customer_phone);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_user ON public.orders(customer_user_id);
 
 -- 10. Itens do pedido
 CREATE TABLE IF NOT EXISTS public.order_items (
@@ -208,6 +221,8 @@ CREATE TABLE IF NOT EXISTS public.order_status_history (
   changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_order_status_history_order ON public.order_status_history(order_id);
+
 -- 12. Mensagens (Chat bidirecional cliente <-> loja)
 CREATE TABLE IF NOT EXISTS public.messages (
   id TEXT PRIMARY KEY,
@@ -224,6 +239,7 @@ CREATE TABLE IF NOT EXISTS public.messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_store_phone ON public.messages(store_id, customer_phone, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_order ON public.messages(order_id);
 
 -- 13. Auditoria
 CREATE TABLE IF NOT EXISTS public.audit_logs (
@@ -236,22 +252,28 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Triggers de updated_at
-DROP TRIGGER IF EXISTS trg_stores_updated_at ON public.stores;
-CREATE TRIGGER trg_stores_updated_at BEFORE UPDATE ON public.stores
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+CREATE INDEX IF NOT EXISTS idx_audit_logs_store ON public.audit_logs(store_id, created_at DESC);
 
-DROP TRIGGER IF EXISTS trg_users_updated_at ON public.users;
-CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON public.users
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_products_updated_at ON public.products;
-CREATE TRIGGER trg_products_updated_at BEFORE UPDATE ON public.products
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_orders_updated_at ON public.orders;
-CREATE TRIGGER trg_orders_updated_at BEFORE UPDATE ON public.orders
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+-- Triggers de updated_at (idempotentes sem DROP)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_stores_updated_at') THEN
+    CREATE TRIGGER trg_stores_updated_at BEFORE UPDATE ON public.stores
+      FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_users_updated_at') THEN
+    CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON public.users
+      FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_products_updated_at') THEN
+    CREATE TRIGGER trg_products_updated_at BEFORE UPDATE ON public.products
+      FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_orders_updated_at') THEN
+    CREATE TRIGGER trg_orders_updated_at BEFORE UPDATE ON public.orders
+      FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  END IF;
+END $$;
 
 -- =========================================================================
 -- ROW-LEVEL SECURITY (RLS) ESTRITO + NEGAÇÃO TOTAL POR PADRÃO (ZERO-TRUST)

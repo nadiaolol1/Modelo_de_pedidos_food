@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Banco Supabase provisionado e BFF Netlify desacoplado de `node:sqlite` (`supabase/migrations/001_initial_schema.sql`, `app-handler.js`, `server.js`, `security.js`, `db.js`, `supabase-db.js`, `netlify/functions/api.js`, `scripts/package-netlify.js`):** aplicadas as migrações de esquema (13 tabelas com RLS `ENABLE`/`FORCE` e bucket privado `store-media`) e seed inicial no Supabase; trigger `set_updated_at()` alterado para `SECURITY INVOKER SET search_path = ''` e adicionados 10 índices de chaves estrangeiras; `hashPassword`/`verifyPassword` movidos para `security.js`; handler HTTP extraído para `app-handler.js` para remover `node:sqlite` do bundle da Netlify Function; `ensureSeed()` endurecido com verificação de erros via `must(...)` e criação de contas administrativas somente quando `PLATFORM_ADMIN_PASSWORD` / `DEFAULT_STORE_PASSWORD` estiverem definidas.
+
 ### Adicionado
 
 - **Paridade completa do Supabase para Clientes e Análise & Ganhos (`supabase-db.js`, `store-client.js`):** adicionados `getStoreAnalytics()`, filtro de busca `q` em `listStoreCustomers()` (com `completedCount` e `lastOrderCode`) e filtro por período (`from`/`to`) em `listOrders()`, além de agregações completas no modo estático.

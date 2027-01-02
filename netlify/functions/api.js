@@ -1,5 +1,5 @@
 const { PassThrough } = require('stream');
-const { createRequestHandler } = require('../../server.js');
+const { createRequestHandler } = require('../../app-handler.js');
 const { createSupabaseDatabase } = require('../../supabase-db.js');
 const { getSupabaseConfig } = require('../../supabase-client.js');
 const { getSecurityHeaders, sanitizeForLog } = require('../../security.js');

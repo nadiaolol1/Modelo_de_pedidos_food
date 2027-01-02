@@ -32,6 +32,27 @@ function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value || ''), 'utf8').digest('hex');
 }
 
+function hashPassword(plain) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(plain || ''), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(plain, stored) {
+  if (!stored || typeof stored !== 'string') return false;
+  const parts = stored.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hashHex] = parts;
+  try {
+    const derived = crypto.scryptSync(String(plain || ''), salt, 64);
+    const expected = Buffer.from(hashHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
 function generateSignedToken(payload, secretKey) {
   if (!secretKey || typeof secretKey !== 'string') {
     throw new Error('SESSION_SECRET não configurado.');
@@ -269,6 +290,8 @@ module.exports = {
   SESSION_COOKIE_NAME,
   getSecurityHeaders,
   sha256Hex,
+  hashPassword,
+  verifyPassword,
   generateSignedToken,
   verifySignedToken,
   parseCookies,
