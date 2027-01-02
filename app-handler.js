@@ -966,10 +966,18 @@ function createRequestHandler(repo, options = {}) {
           const user = await requireAuth(req, res);
           if (!user) return;
           const orderId = assertSafePathParam(decodeURIComponent(ordMatch[1]), 'pedido');
+          const manager = isStoreManager(user, store);
+
+          if (manager && method === 'PATCH') {
+            return sendJson(res, 200, await repo.updateOrderStatus(store.id, orderId, await readBody(req), user));
+          }
+          if (manager && method === 'DELETE') {
+            return sendJson(res, 200, await repo.deleteOrder(store.id, orderId, user));
+          }
+
           const order = await repo.getOrderById(store.id, orderId);
           if (!order) return sendJson(res, 404, { error: 'Pedido não encontrado.' });
 
-          const manager = isStoreManager(user, store);
           const ownerCustomer =
             user.role === 'customer' &&
             normalizeBrPhone(user.phone) &&
@@ -981,10 +989,9 @@ function createRequestHandler(repo, options = {}) {
 
           if (method === 'GET') return sendJson(res, 200, order);
           if (method === 'PUT') return sendJson(res, 200, await repo.editOrder(store.id, orderId, await readBody(req), user));
-          if (method === 'PATCH') return sendJson(res, 200, await repo.updateOrderStatus(store.id, orderId, await readBody(req), user));
+          if (method === 'PATCH') return sendJson(res, 200, await repo.updateOrderStatus(store.id, orderId, await readBody(req), user, order));
           if (method === 'DELETE') {
-            if (!manager) return sendJson(res, 403, { error: 'Somente a loja pode excluir pedidos.' });
-            return sendJson(res, 200, await repo.deleteOrder(store.id, orderId, user));
+            return sendJson(res, 403, { error: 'Somente a loja pode excluir pedidos.' });
           }
         }
 
