@@ -8,6 +8,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ### Corrigido
 
+- **Permissões `service_role` no Supabase (`supabase/migrations/003_grant_service_role.sql`, `supabase/migrations/001_initial_schema.sql`):** concedido acesso explícito ao papel `service_role` no schema `public` (tabelas, sequências e funções + *default privileges*) para o backend BFF operar sem erro `42501 permission denied`, mantendo `anon`, `authenticated` e `PUBLIC` totalmente bloqueados.
 - **Banco Supabase provisionado e BFF Netlify desacoplado de `node:sqlite` (`supabase/migrations/001_initial_schema.sql`, `app-handler.js`, `server.js`, `security.js`, `db.js`, `supabase-db.js`, `netlify/functions/api.js`, `scripts/package-netlify.js`):** aplicadas as migrações de esquema (13 tabelas com RLS `ENABLE`/`FORCE` e bucket privado `store-media`) e seed inicial no Supabase; trigger `set_updated_at()` alterado para `SECURITY INVOKER SET search_path = ''` e adicionados 10 índices de chaves estrangeiras; `hashPassword`/`verifyPassword` movidos para `security.js`; handler HTTP extraído para `app-handler.js` para remover `node:sqlite` do bundle da Netlify Function; `ensureSeed()` endurecido com verificação de erros via `must(...)` e criação de contas administrativas somente quando `PLATFORM_ADMIN_PASSWORD` / `DEFAULT_STORE_PASSWORD` estiverem definidas.
 
 ### Adicionado
