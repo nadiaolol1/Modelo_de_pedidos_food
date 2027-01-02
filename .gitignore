@@ -29,4 +29,5 @@ data/
 
 # Saída de build / cache local Netlify
 dist/
+netlify-deploy/
 .netlify/

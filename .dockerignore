@@ -5,6 +5,7 @@
 !.env.example
 data/
 dist/
+netlify-deploy/
 .netlify/
 node_modules/
 tests/
