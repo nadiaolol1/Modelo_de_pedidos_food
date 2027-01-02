@@ -209,6 +209,48 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
   const supabase = createSupabaseAdminClient();
   const hmacSecret = sessionSecret || process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
+  const STORE_TTL_MS = 20_000;
+  const SESSION_TTL_CACHE_MS = 10_000;
+  const SESSION_CACHE_MAX = 200;
+
+  const storeBySlugCache = new Map();
+  const storeByIdCache = new Map();
+  const bootstrapBySlugCache = new Map();
+  let publicStoresCache = { value: null, expiresAt: 0 };
+  const sessionCache = new Map();
+
+  function invalidateStoreCache() {
+    storeBySlugCache.clear();
+    storeByIdCache.clear();
+    bootstrapBySlugCache.clear();
+    publicStoresCache = { value: null, expiresAt: 0 };
+  }
+
+  function invalidateSessionCache(tokenHash) {
+    if (tokenHash) sessionCache.delete(tokenHash);
+    else sessionCache.clear();
+  }
+
+  function cloneBootstrap(entry) {
+    if (!entry) return null;
+    return {
+      ...entry,
+      store: { ...entry.store },
+      categories: entry.categories,
+      products: entry.products,
+      addons: entry.addons,
+      zones: entry.zones,
+      photos: entry.photos,
+    };
+  }
+
+  function cacheStore(store) {
+    if (!store) return;
+    const expiresAt = Date.now() + STORE_TTL_MS;
+    storeBySlugCache.set(store.slug, { value: store, expiresAt });
+    storeByIdCache.set(store.id, { value: store, expiresAt });
+  }
+
   async function logAudit({ storeId, actor, action, details }) {
     await supabase.from('audit_logs').insert({
       store_id: storeId || null,
@@ -220,10 +262,15 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
   }
 
   async function ensureSeed() {
-    const stores = must(
-      await supabase.from('stores').select('id').limit(1),
-      'Erro ao verificar lojas no banco de dados.'
-    );
+    const [storesRes, adminRes, ownerRes] = await Promise.all([
+      supabase.from('stores').select('id').limit(1),
+      supabase.from('users').select('id').eq('role', 'platform_admin').limit(1),
+      supabase.from('users').select('id').eq('role', 'store_owner').eq('store_id', 'store_lu_burguers').limit(1),
+    ]);
+    const stores = must(storesRes, 'Erro ao verificar lojas no banco de dados.');
+    const adminRows = must(adminRes, 'Erro ao verificar usuário administrador no banco de dados.');
+    const ownerRows = must(ownerRes, 'Erro ao verificar usuário da loja no banco de dados.');
+
     if (!stores || stores.length === 0) {
       const storeId = 'store_lu_burguers';
       must(
@@ -257,32 +304,20 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
         }),
         'Erro ao criar loja inicial no banco de dados.'
       );
-      must(
-        await supabase.from('store_photos').insert(
+      await Promise.all([
+        supabase.from('store_photos').insert(
           DEFAULT_STORE_PHOTOS.map((p, idx) => ({ id: `photo_lu_${idx + 1}`, store_id: storeId, url: p.url, caption: p.caption, sort_order: idx }))
-        ),
-        'Erro ao criar fotos iniciais no banco de dados.'
-      );
-      must(
-        await supabase.from('categories').insert(
+        ).then((r) => must(r, 'Erro ao criar fotos iniciais no banco de dados.')),
+        supabase.from('categories').insert(
           CATEGORIES.map((c, idx) => ({ id: `cat_lu_${c.id}`, store_id: storeId, slug: c.id, label: c.label, sort_order: idx, active: true }))
-        ),
-        'Erro ao criar categorias iniciais no banco de dados.'
-      );
-      must(
-        await supabase.from('addons').insert(
+        ).then((r) => must(r, 'Erro ao criar categorias iniciais no banco de dados.')),
+        supabase.from('addons').insert(
           ADDONS.map((a, idx) => ({ id: a.id, store_id: storeId, name: a.name, price: a.price, available: true, sort_order: idx }))
-        ),
-        'Erro ao criar adicionais iniciais no banco de dados.'
-      );
-      must(
-        await supabase.from('delivery_zones').insert(
+        ).then((r) => must(r, 'Erro ao criar adicionais iniciais no banco de dados.')),
+        supabase.from('delivery_zones').insert(
           DEFAULT_DELIVERY_ZONES.map((z, idx) => ({ id: z.id, store_id: storeId, name: z.name, neighborhoods: z.neighborhoods, fee: z.fee, extra_minutes: z.extraMinutes, active: true, sort_order: idx }))
-        ),
-        'Erro ao criar regiões de entrega iniciais no banco de dados.'
-      );
-      must(
-        await supabase.from('products').insert(
+        ).then((r) => must(r, 'Erro ao criar regiões de entrega iniciais no banco de dados.')),
+        supabase.from('products').insert(
           MENU_ITEMS.map((item, idx) => ({
             id: item.id,
             store_id: storeId,
@@ -301,64 +336,39 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
             available: item.available !== false,
             sort_order: idx,
           }))
-        ),
-        'Erro ao criar produtos iniciais no banco de dados.'
-      );
+        ).then((r) => must(r, 'Erro ao criar produtos iniciais no banco de dados.')),
+      ]);
     }
 
-    const adminRows = must(
-      await supabase
-        .from('users')
-        .select('id')
-        .eq('role', 'platform_admin')
-        .limit(1),
-      'Erro ao verificar usuário administrador no banco de dados.'
-    );
     const adminPwd = String(process.env.PLATFORM_ADMIN_PASSWORD || '');
-    if ((!adminRows || adminRows.length === 0) && adminPwd) {
-      must(
-        await supabase.from('users').upsert([
-          {
-            id: 'user_platform_admin',
-            role: 'platform_admin',
-            store_id: null,
-            name: 'Gestão da Plataforma',
-            email: 'admin@plataforma.com',
-            phone: '',
-            password_hash: hashPassword(adminPwd),
-            active: true,
-          },
-        ]),
-        'Erro ao criar conta administrativa da plataforma.'
-      );
-    }
-
-    const ownerRows = must(
-      await supabase
-        .from('users')
-        .select('id')
-        .eq('role', 'store_owner')
-        .eq('store_id', 'store_lu_burguers')
-        .limit(1),
-      'Erro ao verificar usuário da loja no banco de dados.'
-    );
     const storePwd = String(process.env.DEFAULT_STORE_PASSWORD || '');
+    const usersToUpsert = [];
+    if ((!adminRows || adminRows.length === 0) && adminPwd) {
+      usersToUpsert.push({
+        id: 'user_platform_admin',
+        role: 'platform_admin',
+        store_id: null,
+        name: 'Gestão da Plataforma',
+        email: 'admin@plataforma.com',
+        phone: '',
+        password_hash: hashPassword(adminPwd),
+        active: true,
+      });
+    }
     if ((!ownerRows || ownerRows.length === 0) && storePwd) {
-      must(
-        await supabase.from('users').upsert([
-          {
-            id: 'user_lu_owner',
-            role: 'store_owner',
-            store_id: 'store_lu_burguers',
-            name: 'Lu Burguers (Loja)',
-            email: 'loja@luburguers.com',
-            phone: DEFAULT_STORE_CONFIG.whatsapp,
-            password_hash: hashPassword(storePwd),
-            active: true,
-          },
-        ]),
-        'Erro ao criar conta inicial da loja.'
-      );
+      usersToUpsert.push({
+        id: 'user_lu_owner',
+        role: 'store_owner',
+        store_id: 'store_lu_burguers',
+        name: 'Lu Burguers (Loja)',
+        email: 'loja@luburguers.com',
+        phone: DEFAULT_STORE_CONFIG.whatsapp,
+        password_hash: hashPassword(storePwd),
+        active: true,
+      });
+    }
+    if (usersToUpsert.length > 0) {
+      must(await supabase.from('users').upsert(usersToUpsert), 'Erro ao criar contas iniciais no banco de dados.');
     }
   }
 
@@ -380,30 +390,80 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
     const claims = verifySignedToken(token, hmacSecret);
     if (!claims) return null;
     const tokenHash = sha256Hex(token);
-    const { data: s } = await supabase
+    const now = Date.now();
+    const cached = sessionCache.get(tokenHash);
+    if (cached && cached.cacheExpiresAt > now && cached.sessionExpiresAt > now) {
+      return cached.user;
+    }
+    const { data: s, error } = await supabase
       .from('sessions')
-      .select('user_id, expires_at')
+      .select('user_id, expires_at, users(*)')
       .eq('token_hash', tokenHash)
       .maybeSingle();
-    if (!s || Date.parse(s.expires_at) < Date.now()) return null;
-    const { data: u } = await supabase.from('users').select('*').eq('id', s.user_id).maybeSingle();
-    if (!u || !u.active) return null;
-    return mapUser(u);
+    let row = s;
+    let u = row ? (Array.isArray(row.users) ? row.users[0] : row.users) : null;
+    if (error) {
+      const fallback = await supabase
+        .from('sessions')
+        .select('user_id, expires_at')
+        .eq('token_hash', tokenHash)
+        .maybeSingle();
+      row = fallback.data;
+      u = null;
+    }
+    const sessionExpiresAt = row ? Date.parse(row.expires_at) : 0;
+    if (!row || !sessionExpiresAt || sessionExpiresAt < now) {
+      sessionCache.delete(tokenHash);
+      return null;
+    }
+    if (!u) {
+      const uRes = await supabase.from('users').select('*').eq('id', row.user_id).maybeSingle();
+      u = uRes.data;
+    }
+    if (!u || !u.active) {
+      sessionCache.delete(tokenHash);
+      return null;
+    }
+    const user = mapUser(u);
+    if (sessionCache.size >= SESSION_CACHE_MAX) {
+      const oldestKey = sessionCache.keys().next().value;
+      sessionCache.delete(oldestKey);
+    }
+    sessionCache.set(tokenHash, {
+      user,
+      sessionExpiresAt,
+      cacheExpiresAt: now + SESSION_TTL_CACHE_MS,
+    });
+    return user;
   }
 
   async function deleteSession(token) {
     if (!token) return;
-    await supabase.from('sessions').delete().eq('token_hash', sha256Hex(token));
+    const tokenHash = sha256Hex(token);
+    invalidateSessionCache(tokenHash);
+    await supabase.from('sessions').delete().eq('token_hash', tokenHash);
   }
 
   async function getStoreBySlug(slug) {
+    const cached = storeBySlugCache.get(slug);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { ...cached.value };
+    }
     const { data } = await supabase.from('stores').select('*').eq('slug', slug).maybeSingle();
-    return mapStore(data);
+    const mapped = mapStore(data);
+    cacheStore(mapped);
+    return mapped ? { ...mapped } : null;
   }
 
   async function getStoreById(id) {
+    const cached = storeByIdCache.get(id);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { ...cached.value };
+    }
     const { data } = await supabase.from('stores').select('*').eq('id', id).maybeSingle();
-    return mapStore(data);
+    const mapped = mapStore(data);
+    cacheStore(mapped);
+    return mapped ? { ...mapped } : null;
   }
 
   async function listStoreCategories(storeId) {
@@ -431,8 +491,12 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
     return (data || []).map(mapPhoto);
   }
 
-  async function getStoreBootstrap(slug) {
-    const store = await getStoreBySlug(slug);
+  async function getStoreBootstrap(slug, existingStore = null) {
+    const cached = bootstrapBySlugCache.get(slug);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cloneBootstrap(cached.value);
+    }
+    const store = existingStore || (await getStoreBySlug(slug));
     if (!store) return null;
     const [categories, products, addons, zones, photos] = await Promise.all([
       listStoreCategories(store.id),
@@ -441,7 +505,7 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       listStoreZones(store.id),
       listStorePhotos(store.id),
     ]);
-    return {
+    const entry = {
       store: buildStoreWithPrep(store, products),
       categories,
       products,
@@ -449,6 +513,11 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       zones,
       photos,
     };
+    bootstrapBySlugCache.set(store.slug, {
+      value: entry,
+      expiresAt: Date.now() + STORE_TTL_MS,
+    });
+    return cloneBootstrap(entry);
   }
 
   async function authenticateStaff(email, password) {
@@ -531,38 +600,56 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
         .select('*')
         .single()
     );
+    invalidateSessionCache();
     return mapUser(updated);
   }
 
-  async function listStores({ includeInactive = false } = {}) {
+  async function listStores({ includeInactive = false, includeStats = true } = {}) {
+    if (!includeInactive && !includeStats && publicStoresCache.value && publicStoresCache.expiresAt > Date.now()) {
+      return publicStoresCache.value.map((s) => ({ ...s }));
+    }
     let q = supabase.from('stores').select('*').order('created_at', { ascending: true });
     if (!includeInactive) q = q.eq('active', true);
     const stores = must(await q) || [];
-    const results = [];
-    for (const r of stores) {
-      const { data: ords } = await supabase.from('orders').select('status, total').eq('store_id', r.id);
-      const { count: prodCount } = await supabase
-        .from('products')
-        .select('id', { count: 'exact', head: true })
-        .eq('store_id', r.id)
-        .eq('available', true);
-      const list = ords || [];
-      results.push({
-        ...mapStore(r),
-        stats: {
-          totalOrders: list.length,
-          newOrders: list.filter((o) => o.status === 'novo').length,
-          revenue: Math.round(list.filter((o) => o.status !== 'cancelado').reduce((s, o) => s + Number(o.total || 0), 0) * 100) / 100,
-          activeProducts: prodCount || 0,
-        },
-      });
+    if (!includeStats) {
+      const mapped = stores.map((r) => mapStore(r));
+      if (!includeInactive) {
+        publicStoresCache = { value: mapped, expiresAt: Date.now() + STORE_TTL_MS };
+      }
+      return mapped.map((s) => ({ ...s }));
     }
-    return results;
+    return Promise.all(
+      stores.map(async (r) => {
+        const [ordsRes, countRes] = await Promise.all([
+          supabase.from('orders').select('status, total').eq('store_id', r.id),
+          supabase
+            .from('products')
+            .select('id', { count: 'exact', head: true })
+            .eq('store_id', r.id)
+            .eq('available', true),
+        ]);
+        const list = ordsRes.data || [];
+        return {
+          ...mapStore(r),
+          stats: {
+            totalOrders: list.length,
+            newOrders: list.filter((o) => o.status === 'novo').length,
+            revenue: Math.round(list.filter((o) => o.status !== 'cancelado').reduce((s, o) => s + Number(o.total || 0), 0) * 100) / 100,
+            activeProducts: countRes.count || 0,
+          },
+        };
+      })
+    );
   }
 
   async function hydrateOrders(storeId, rows) {
     if (!rows || !rows.length) return [];
-    const [store, products] = await Promise.all([getStoreById(storeId), listStoreProducts(storeId)]);
+    const store = await getStoreById(storeId);
+    const cachedBoot = store ? bootstrapBySlugCache.get(store.slug) : null;
+    const products =
+      cachedBoot && cachedBoot.expiresAt > Date.now()
+        ? cachedBoot.value.products
+        : await listStoreProducts(storeId);
     const cfg = buildStoreWithPrep(store, products);
     const ids = rows.map((r) => r.id);
     const [{ data: items }, { data: hist }] = await Promise.all([
@@ -947,6 +1034,7 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
         owner = mapUser(uRow);
       }
       await logAudit({ storeId: id, actor, action: 'store_created', details: { slug } });
+      invalidateStoreCache();
       return { store: mapStore(storeRow), owner };
     },
     async updateStoreMeta(storeId, patch, actor) {
@@ -956,6 +1044,7 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       if (patch.primaryColor) upd.primary_color = patch.primaryColor;
       const row = must(await supabase.from('stores').update(upd).eq('id', storeId).select('*').single());
       await logAudit({ storeId, actor, action: 'store_meta_updated', details: upd });
+      invalidateStoreCache();
       return mapStore(row);
     },
     async getPlatformOverview() {
@@ -1010,21 +1099,25 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       if (Array.isArray(patch.hours) && patch.hours.length === 7) upd.hours_json = patch.hours;
       const row = must(await supabase.from('stores').update(upd).eq('id', storeId).select('*').single());
       await logAudit({ storeId, actor, action: 'store_config_updated', details: { fields: Object.keys(upd) } });
+      invalidateStoreCache();
       return buildStoreWithPrep(mapStore(row), await listStoreProducts(storeId));
     },
     async addStorePhoto(storeId, { url, caption }) {
       if (!isSafeImageUrl(url)) throw new Error('Endereço de foto inválido.');
       const row = must(await supabase.from('store_photos').insert({ id: uid('photo'), store_id: storeId, url, caption: sanitizeText(caption || 'Foto', 80), sort_order: 99 }).select('*').single());
+      invalidateStoreCache();
       return mapPhoto(row);
     },
     async deleteStorePhoto(storeId, photoId) {
       must(await supabase.from('store_photos').delete().eq('id', photoId).eq('store_id', storeId));
+      invalidateStoreCache();
       return { ok: true };
     },
     listStoreCategories,
     async createCategory(storeId, payload) {
       const slug = slugify(payload.slug || payload.label);
       const row = must(await supabase.from('categories').insert({ id: uid('cat'), store_id: storeId, slug, label: sanitizeText(payload.label, 40), sort_order: 99, active: true }).select('*').single());
+      invalidateStoreCache();
       return mapCategory(row);
     },
     async updateCategory(storeId, idOrSlug, payload) {
@@ -1032,10 +1125,12 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       if (payload.label !== undefined) upd.label = sanitizeText(payload.label, 40);
       if (payload.active !== undefined) upd.active = Boolean(payload.active);
       const row = must(await supabase.from('categories').update(upd).eq('store_id', storeId).or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`).select('*').single());
+      invalidateStoreCache();
       return mapCategory(row);
     },
     async deleteCategory(storeId, idOrSlug) {
       must(await supabase.from('categories').delete().eq('store_id', storeId).or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`));
+      invalidateStoreCache();
       return { ok: true };
     },
     listStoreProducts,
@@ -1063,6 +1158,7 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
           .select('*')
           .single()
       );
+      invalidateStoreCache();
       return mapProduct(row);
     },
     async updateProduct(storeId, prodId, payload) {
@@ -1081,16 +1177,19 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       if (payload.allowExtras !== undefined) upd.allow_extras = Boolean(payload.allowExtras);
       if (payload.available !== undefined) upd.available = Boolean(payload.available);
       const row = must(await supabase.from('products').update(upd).eq('id', prodId).eq('store_id', storeId).select('*').single());
+      invalidateStoreCache();
       return mapProduct(row);
     },
     async deleteProduct(storeId, prodId) {
       must(await supabase.from('products').delete().eq('id', prodId).eq('store_id', storeId));
+      invalidateStoreCache();
       return { ok: true };
     },
     listStoreAddons,
     async createAddon(storeId, payload) {
       const id = `${slugify(payload.name) || 'extra'}-${crypto.randomBytes(2).toString('hex')}`;
       const row = must(await supabase.from('addons').insert({ id, store_id: storeId, name: sanitizeText(payload.name, 60), price: Number(payload.price) || 0, available: true, sort_order: 99 }).select('*').single());
+      invalidateStoreCache();
       return mapAddon(row);
     },
     async updateAddon(storeId, id, payload) {
@@ -1099,10 +1198,12 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       if (payload.price !== undefined) upd.price = Number(payload.price) || 0;
       if (payload.available !== undefined) upd.available = Boolean(payload.available);
       const row = must(await supabase.from('addons').update(upd).eq('id', id).eq('store_id', storeId).select('*').single());
+      invalidateStoreCache();
       return mapAddon(row);
     },
     async deleteAddon(storeId, id) {
       must(await supabase.from('addons').delete().eq('id', id).eq('store_id', storeId));
+      invalidateStoreCache();
       return { ok: true };
     },
     listStoreZones,
@@ -1112,6 +1213,7 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
         id, store_id: storeId, name: sanitizeText(payload.name, 80), neighborhoods: sanitizeText(payload.neighborhoods || '', 220),
         fee: Math.max(0, Number(payload.fee) || 0), extra_minutes: Math.max(0, Math.round(Number(payload.extraMinutes) || 0)), active: true, sort_order: 99,
       }).select('*').single());
+      invalidateStoreCache();
       return mapZone(row);
     },
     async updateZone(storeId, id, payload) {
@@ -1122,10 +1224,12 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       if (payload.extraMinutes !== undefined) upd.extra_minutes = Math.max(0, Math.round(Number(payload.extraMinutes) || 0));
       if (payload.active !== undefined) upd.active = Boolean(payload.active);
       const row = must(await supabase.from('delivery_zones').update(upd).eq('id', id).eq('store_id', storeId).select('*').single());
+      invalidateStoreCache();
       return mapZone(row);
     },
     async deleteZone(storeId, id) {
       must(await supabase.from('delivery_zones').delete().eq('id', id).eq('store_id', storeId));
+      invalidateStoreCache();
       return { ok: true };
     },
     listOrders,
@@ -1138,26 +1242,32 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       return { ok: true };
     },
     async listStoreCustomers(storeId, query = '') {
-      const orders = await listOrders(storeId);
+      const rows = must(
+        await supabase
+          .from('orders')
+          .select('code, customer_name, customer_phone, delivery_zone_name, address, total, status, created_at')
+          .eq('store_id', storeId)
+          .order('created_at', { ascending: false })
+      ) || [];
       const map = new Map();
-      for (const o of orders) {
-        const k = o.customer.phone;
+      for (const o of rows) {
+        const k = o.customer_phone;
         if (!map.has(k)) {
           map.set(k, {
             phone: k,
-            name: o.customer.name || 'Cliente',
+            name: o.customer_name || 'Cliente',
             lastAddress: o.address || '',
-            lastZone: o.deliveryZoneName || '',
+            lastZone: o.delivery_zone_name || '',
             lastOrderCode: o.code || '',
             orderCount: 0,
             completedCount: 0,
             totalSpent: 0,
-            lastOrderAt: o.createdAt,
+            lastOrderAt: o.created_at,
           });
         }
         const entry = map.get(k);
         if (!entry.lastAddress && o.address) entry.lastAddress = o.address;
-        if (!entry.lastZone && o.deliveryZoneName) entry.lastZone = o.deliveryZoneName;
+        if (!entry.lastZone && o.delivery_zone_name) entry.lastZone = o.delivery_zone_name;
         entry.orderCount += 1;
         if (o.status === 'concluido') entry.completedCount += 1;
         if (o.status !== 'cancelado') {
@@ -1181,7 +1291,18 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       });
     },
     async getStoreAnalytics(storeId, { from, to } = {}) {
-      const orders = await listOrders(storeId, { from, to });
+      let q = supabase
+        .from('orders')
+        .select('id, payment_method, delivery_mode, delivery_fee, total, status, created_at')
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false });
+      if (from && /^\d{4}-\d{2}-\d{2}$/.test(String(from))) {
+        q = q.gte('created_at', `${from}T00:00:00.000Z`);
+      }
+      if (to && /^\d{4}-\d{2}-\d{2}$/.test(String(to))) {
+        q = q.lte('created_at', `${to}T23:59:59.999Z`);
+      }
+      const orders = must(await q) || [];
       const activeStatuses = new Set(['novo', 'confirmado', 'preparando', 'saiu']);
       const validOrders = orders.filter((o) => o.status !== 'cancelado');
       const totalOrders = orders.length;
@@ -1191,7 +1312,7 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       const revenue =
         Math.round(validOrders.reduce((s, o) => s + (Number(o.total) || 0), 0) * 100) / 100;
       const deliveryFees =
-        Math.round(validOrders.reduce((s, o) => s + (Number(o.deliveryFee) || 0), 0) * 100) / 100;
+        Math.round(validOrders.reduce((s, o) => s + (Number(o.delivery_fee) || 0), 0) * 100) / 100;
       const averageTicket =
         validOrders.length > 0 ? Math.round((revenue / validOrders.length) * 100) / 100 : 0;
 
@@ -1201,31 +1322,40 @@ async function createSupabaseDatabase({ sessionSecret } = {}) {
       const dayMap = new Map();
 
       for (const o of validOrders) {
-        const method = o.paymentMethod || 'outro';
+        const method = o.payment_method || 'outro';
         const pm = payMap.get(method) || { method, count: 0, total: 0 };
         pm.count += 1;
         pm.total += Number(o.total) || 0;
         payMap.set(method, pm);
 
-        const mode = o.deliveryMode || 'entrega';
+        const mode = o.delivery_mode || 'entrega';
         const dm = modeMap.get(mode) || { mode, count: 0, total: 0 };
         dm.count += 1;
         dm.total += Number(o.total) || 0;
         modeMap.set(mode, dm);
 
-        const day = String(o.createdAt || '').slice(0, 10);
+        const day = String(o.created_at || '').slice(0, 10);
         if (day) {
           const dy = dayMap.get(day) || { day, orders: 0, revenue: 0 };
           dy.orders += 1;
           dy.revenue += Number(o.total) || 0;
           dayMap.set(day, dy);
         }
+      }
 
-        for (const it of o.items || []) {
-          const name = it.name || 'Item';
+      if (validOrders.length > 0) {
+        const validIds = validOrders.map((o) => o.id);
+        const items = must(
+          await supabase
+            .from('order_items')
+            .select('order_id, product_id, product_name, qty, line_total')
+            .in('order_id', validIds)
+        ) || [];
+        for (const it of items) {
+          const name = it.product_name || 'Item';
           const im = itemMap.get(name) || { name, qty: 0, total: 0 };
           im.qty += Number(it.qty) || 0;
-          im.total += Number(it.lineTotal) || 0;
+          im.total += Number(it.line_total) || 0;
           itemMap.set(name, im);
         }
       }

@@ -82,7 +82,13 @@ const HEADERS_CONTENT = `/*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
 
 /img/*
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+/*.css
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+
+/*.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
 `;
 
 function copyDirRecursive(srcDir, destDir) {

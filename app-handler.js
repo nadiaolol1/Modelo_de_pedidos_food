@@ -578,7 +578,7 @@ function createRequestHandler(repo, options = {}) {
 
       // Public Stores list
       if (pathname === '/api/stores' && method === 'GET') {
-        const stores = (await repo.listStores({ includeInactive: false })).map((s) => ({
+        const stores = (await repo.listStores({ includeInactive: false, includeStats: false })).map((s) => ({
           id: s.id,
           slug: s.slug,
           name: s.name,
@@ -591,7 +591,9 @@ function createRequestHandler(repo, options = {}) {
           rating: s.rating,
           reviewCount: s.reviewCount,
         }));
-        return sendJson(res, 200, stores);
+        return sendJson(res, 200, stores, {
+          'Netlify-CDN-Cache-Control': 'public, durable, max-age=30, stale-while-revalidate=120',
+        });
       }
 
       // Auth Routes
@@ -753,15 +755,16 @@ function createRequestHandler(repo, options = {}) {
           return sendJson(res, 403, { error: 'Caminho inválido.' });
         }
 
-        const store = await repo.getStoreBySlug(slug);
-        if (!store) return sendJson(res, 404, { error: 'Estabelecimento não encontrado.' });
-
-        if (method !== 'GET' && !enforceRate(res, writeLimiter, `write:${ip}`)) return;
-
         if (subPath === 'bootstrap' && method === 'GET') {
-          const boot = await repo.getStoreBootstrap(slug);
-          const ctx = await getAuthContext(req);
+          const [store, ctx] = await Promise.all([
+            repo.getStoreBySlug(slug),
+            getAuthContext(req),
+          ]);
+          if (!store) return sendJson(res, 404, { error: 'Estabelecimento não encontrado.' });
+          const boot = await repo.getStoreBootstrap(slug, store);
+          if (!boot) return sendJson(res, 404, { error: 'Estabelecimento não encontrado.' });
           const manager = isStoreManager(ctx.user, store);
+          const hasCreds = Boolean(req.headers.authorization || parseCookies(req)[SESSION_COOKIE_NAME]);
           const active = (boot.zones || []).filter((z) => z && z.active !== false);
           boot.store.minDeliveryFee = active.length
             ? Math.min(...active.map((z) => Math.max(0, Number(z.fee) || 0)))
@@ -769,8 +772,20 @@ function createRequestHandler(repo, options = {}) {
           if (!manager) {
             boot.zones = [];
           }
-          return sendJson(res, 200, boot);
+          return sendJson(res, 200, boot, {
+            'Netlify-Vary': 'cookie=lb_session',
+            Vary: 'Cookie, Authorization',
+            'Netlify-CDN-Cache-Control':
+              !hasCreds && !manager
+                ? 'public, durable, max-age=30, stale-while-revalidate=120'
+                : 'private, no-store',
+          });
         }
+
+        const store = await repo.getStoreBySlug(slug);
+        if (!store) return sendJson(res, 404, { error: 'Estabelecimento não encontrado.' });
+
+        if (method !== 'GET' && !enforceRate(res, writeLimiter, `write:${ip}`)) return;
 
         if (subPath === 'delivery-quote' && method === 'POST') {
           if (!enforceRate(res, cepLimiter, `cep:${ip}`)) return;
@@ -981,19 +996,19 @@ function createRequestHandler(repo, options = {}) {
             if (reqPhone) {
               return sendJson(res, 200, { messages: await repo.listMessages(store.id, reqPhone) });
             }
-            return sendJson(res, 200, {
-              threads: await repo.listMessageThreads(store.id),
-              unreadCount: await repo.getUnreadCountForStore(store.id),
-            });
+            const threads = await repo.listMessageThreads(store.id);
+            const unreadCount = threads.reduce((sum, t) => sum + (Number(t.unreadCount) || 0), 0);
+            return sendJson(res, 200, { threads, unreadCount });
           }
           if (user.role === 'customer') {
             if (reqPhone && normalizeBrPhone(reqPhone) !== normalizeBrPhone(user.phone)) {
               return sendJson(res, 403, { error: 'Acesso negado à conversa de outro cliente.' });
             }
-            return sendJson(res, 200, {
-              messages: await repo.listMessages(store.id, user.phone),
-              unreadCount: await repo.getUnreadCountForCustomer(store.id, user.phone),
-            });
+            const messages = await repo.listMessages(store.id, user.phone);
+            const unreadCount = messages.filter(
+              (m) => m.senderRole !== 'customer' && !m.readByCustomer
+            ).length;
+            return sendJson(res, 200, { messages, unreadCount });
           }
           return sendJson(res, 403, { error: 'Acesso negado.' });
         }

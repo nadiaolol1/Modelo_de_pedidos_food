@@ -6,6 +6,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Otimizado
+
+- **Desempenho completo de imagens, BFF Supabase e frontend (`img/`, `index.html`, `styles.css`, `app.js`, `app-handler.js`, `supabase-db.js`, `netlify/functions/api.js`, `netlify.toml`, `scripts/build-netlify.js`):**
+  - Imagens otimizadas (`img/` reduzido de 3,8 MB para ~838 KB no disco e ~740 KB transferidos, com `burger_solo.webp` de 65 KB via `<picture>` e `burger_solo.png` otimizado de 1,4 MB para 99 KB mantendo transparência).
+  - Scripts com `defer`, `fetchpriority="high"` na imagem hero e `loading="lazy" decoding="async"` nas miniaturas e fotos da galeria.
+  - Fast-path imediato para `GET /api/health` na Netlify Function; cache em memória de curta duração (com invalidação automática em escritas) e `ensureSeed()` paralelizado em `supabase-db.js`; join relacional `sessions -> users(*)` em 1 consulta; `listStoreCustomers()` e `getStoreAnalytics()` usando consultas leves em `orders`/`order_items`.
+  - Cabeçalhos `Netlify-CDN-Cache-Control` (`durable`) e `Netlify-Vary: cookie=lb_session` em `/api/stores` e `/api/stores/:slug/bootstrap` público; cache CDN ampliado para `/img/*`, `/*.css` e `/*.js`.
+  - Startup paralelo no frontend com hidratação imediata via cache `localStorage` (sem jamais salvar `zones`), deduplicação de chamadas `orders`/`messages`, polling ajustado para 20s, botão **"Entrando..."** no login e alternância mostrar/ocultar senha.
+
 ### Corrigido
 
 - **Permissões `service_role` no Supabase (`supabase/migrations/003_grant_service_role.sql`, `supabase/migrations/001_initial_schema.sql`):** concedido acesso explícito ao papel `service_role` no schema `public` (tabelas, sequências e funções + *default privileges*) para o backend BFF operar sem erro `42501 permission denied`, mantendo `anon`, `authenticated` e `PUBLIC` totalmente bloqueados.

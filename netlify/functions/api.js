@@ -218,6 +218,27 @@ function createNetlifyHandler(options = {}) {
 
   return async function netlifyHandler(event) {
     try {
+      const reqMethod = String(event?.httpMethod || 'GET').toUpperCase();
+      const reqPath = buildRequestUrl(event).split('?')[0];
+      if (
+        reqMethod === 'GET' &&
+        reqPath === '/api/health' &&
+        typeof options.handler !== 'function' &&
+        !options.repo &&
+        options.supabaseConfigured === undefined &&
+        getSupabaseConfig().hasServerSecret
+      ) {
+        return {
+          statusCode: 200,
+          headers: {
+            ...getSecurityHeaders(),
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+          isBase64Encoded: false,
+          body: JSON.stringify({ ok: true }),
+        };
+      }
       const handler = await resolveHandler();
       if (!handler) return unconfiguredResponse(event);
       return await invokeNodeHandler(handler, event);

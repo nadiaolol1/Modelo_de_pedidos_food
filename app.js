@@ -112,6 +112,45 @@
   let toastTimer = null;
   let coQuoteTimer = null;
   let eoQuoteTimer = null;
+  let ordersInFlight = null;
+  let chatInFlight = null;
+  let lastOrdersAt = 0;
+  let lastChatAt = 0;
+
+  const BOOT_CACHE_PREFIX = 'lu_boot_cache_v1_';
+  const FETCH_FRESH_MS = 4000;
+
+  function bootCacheKey(slug) {
+    return `${BOOT_CACHE_PREFIX}${slug || 'lu-burguers'}`;
+  }
+
+  function hydrateBootstrapFromCache(slug) {
+    const cached = readStorage(bootCacheKey(slug), null);
+    if (!cached || !cached.store || !Array.isArray(cached.products)) return false;
+    state.store = cached.store;
+    state.categories = Array.isArray(cached.categories) ? cached.categories : state.categories;
+    state.products = cached.products;
+    state.addons = Array.isArray(cached.addons) ? cached.addons : state.addons;
+    state.photos = Array.isArray(cached.photos) ? cached.photos : state.photos;
+    if (!state.categories.some((c) => c.id === state.activeCategory)) {
+      state.activeCategory = state.categories[0]?.id || 'destaques';
+    }
+    applyStoreTheme();
+    return true;
+  }
+
+  function saveBootstrapToCache(data) {
+    if (!data || !data.store || !Array.isArray(data.products)) return;
+    // Never cache delivery zones in localStorage
+    writeStorage(bootCacheKey(data.store.slug), {
+      store: data.store,
+      categories: Array.isArray(data.categories) ? data.categories : [],
+      products: data.products,
+      addons: Array.isArray(data.addons) ? data.addons : [],
+      photos: Array.isArray(data.photos) ? data.photos : [],
+      savedAt: Date.now(),
+    });
+  }
 
   const PRESET_IMAGES = [
     { label: 'X Tudo', src: 'img/hero.jpg' },
@@ -192,8 +231,7 @@
       return `<div class="thumb ${sizeClass}" style="background:${bg}" role="img" aria-label="${safeAlt}"><div class="thumb-sprite" style="background-image:url(${escapeHtml(image.src)});background-position:${pos}"></div></div>`;
     }
     const src = escapeHtml(safeSrc(image?.src || image));
-    const lazyAttr = sizeClass === 'thumb-md' ? 'loading="lazy" ' : '';
-    return `<div class="thumb ${sizeClass}"><img ${lazyAttr}decoding="async" src="${src}" alt="${safeAlt}"></div>`;
+    return `<div class="thumb ${sizeClass}"><img loading="lazy" decoding="async" src="${src}" alt="${safeAlt}"></div>`;
   }
 
   function showToast(msg) {
@@ -300,6 +338,7 @@
       if (!state.categories.some((c) => c.id === state.activeCategory)) {
         state.activeCategory = state.categories[0]?.id || 'destaques';
       }
+      saveBootstrapToCache(data);
       applyStoreTheme();
     } catch (err) {
       if (targetSlug !== 'lu-burguers') {
@@ -315,55 +354,73 @@
     renderStoreSwitcher();
   }
 
-  async function loadOrders() {
+  async function loadOrders(force = false) {
     if (!state.user) {
       state.orders = [];
+      lastOrdersAt = 0;
       renderBadges();
       return;
     }
-    try {
-      state.orders = await API.listOrders(state.activeSlug);
-    } catch {
-      state.orders = [];
-    }
-    renderBadges();
-    if (state.view === 'orders') renderOrdersView();
-    if (state.view === 'storePanel' && state.storeTab === 'orders') renderStorePanelBody();
+    if (!force && ordersInFlight) return ordersInFlight;
+    if (!force && Date.now() - lastOrdersAt < FETCH_FRESH_MS) return;
+    ordersInFlight = (async () => {
+      try {
+        state.orders = await API.listOrders(state.activeSlug);
+        lastOrdersAt = Date.now();
+      } catch {
+        state.orders = [];
+      } finally {
+        ordersInFlight = null;
+      }
+      renderBadges();
+      if (state.view === 'orders') renderOrdersView();
+      if (state.view === 'storePanel' && state.storeTab === 'orders') renderStorePanelBody();
+    })();
+    return ordersInFlight;
   }
 
-  async function loadChatData() {
+  async function loadChatData(force = false) {
     if (!state.user) {
       state.chatThreads = [];
       state.chatMessages = [];
       state.chatUnreadCount = 0;
+      lastChatAt = 0;
       renderBadges();
       return;
     }
-    try {
-      if (isManager()) {
-        const res = await API.listMessageThreads(state.activeSlug);
-        state.chatThreads = res.threads || [];
-        state.chatUnreadCount = Number(res.unreadCount) || 0;
-        if (state.activeChatPhone) {
-          const msgRes = await API.listMessages(state.activeSlug, state.activeChatPhone);
-          state.chatMessages = msgRes.messages || [];
-        } else if (state.chatThreads.length > 0 && state.view === 'storePanel' && state.storeTab === 'messages') {
-          state.activeChatPhone = state.chatThreads[0].customerPhone;
-          state.activeChatName = state.chatThreads[0].customerName;
-          const msgRes = await API.listMessages(state.activeSlug, state.activeChatPhone);
-          state.chatMessages = msgRes.messages || [];
+    if (!force && chatInFlight) return chatInFlight;
+    if (!force && Date.now() - lastChatAt < FETCH_FRESH_MS) return;
+    chatInFlight = (async () => {
+      try {
+        if (isManager()) {
+          const res = await API.listMessageThreads(state.activeSlug);
+          state.chatThreads = res.threads || [];
+          state.chatUnreadCount = Number(res.unreadCount) || 0;
+          if (state.activeChatPhone) {
+            const msgRes = await API.listMessages(state.activeSlug, state.activeChatPhone);
+            state.chatMessages = msgRes.messages || [];
+          } else if (state.chatThreads.length > 0 && state.view === 'storePanel' && state.storeTab === 'messages') {
+            state.activeChatPhone = state.chatThreads[0].customerPhone;
+            state.activeChatName = state.chatThreads[0].customerName;
+            const msgRes = await API.listMessages(state.activeSlug, state.activeChatPhone);
+            state.chatMessages = msgRes.messages || [];
+          }
+        } else {
+          const res = await API.listMessages(state.activeSlug);
+          state.chatMessages = res.messages || [];
+          state.chatUnreadCount = Number(res.unreadCount) || 0;
         }
-      } else {
-        const res = await API.listMessages(state.activeSlug);
-        state.chatMessages = res.messages || [];
-        state.chatUnreadCount = Number(res.unreadCount) || 0;
+        lastChatAt = Date.now();
+      } catch {
+        // ignore transient chat errors
+      } finally {
+        chatInFlight = null;
       }
-    } catch {
-      // ignore transient chat errors
-    }
-    renderBadges();
-    if (state.view === 'chat') renderChatView();
-    if (state.view === 'storePanel' && state.storeTab === 'messages') renderStorePanelBody();
+      renderBadges();
+      if (state.view === 'chat') renderChatView();
+      if (state.view === 'storePanel' && state.storeTab === 'messages') renderStorePanelBody();
+    })();
+    return chatInFlight;
   }
 
   async function loadPlatformData() {
@@ -792,10 +849,10 @@
       if (state.view === 'orders') loadOrders();
       if (state.view === 'chat') loadChatData();
       if (state.view === 'storePanel') {
-        loadOrders();
-        loadChatData();
+        loadOrders(true);
+        loadChatData(true);
       }
-    }, 10000);
+    }, 20000);
   }
 
   function stopPolling() {
@@ -2417,7 +2474,7 @@
               .map(
                 (ph) => `
               <div class="photo-admin-card">
-                <img src="${escapeHtml(safeSrc(ph.url))}" alt="${escapeHtml(ph.caption)}">
+                <img loading="lazy" decoding="async" src="${escapeHtml(safeSrc(ph.url))}" alt="${escapeHtml(ph.caption)}">
                 <div class="photo-admin-foot">
                   <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(ph.caption)}</span>
                   <button type="button" class="btn-danger-soft btn-sm" style="min-height:26px;padding:0 8px" data-delete-photo="${escapeHtml(ph.id)}">×</button>
@@ -2808,8 +2865,19 @@
       <p class="auth-sub">Área restrita para gerenciamento de pedidos, clientes e ganhos.</p>
       <form id="authStaffForm" style="display:flex;flex-direction:column;gap:12px">
         <div class="field"><label for="staffEmailInput">Login (E-mail)</label><input type="email" id="staffEmailInput" required placeholder="loja@luburguers.com" autocomplete="username"></div>
-        <div class="field"><label for="staffPassInput">Senha</label><input type="password" id="staffPassInput" required placeholder="Sua senha" autocomplete="current-password"></div>
-        <button type="submit" class="btn-primary btn-block">Entrar no Painel</button>
+        <div class="field">
+          <label for="staffPassInput">Senha</label>
+          <div class="password-field-wrap">
+            <input type="password" id="staffPassInput" required placeholder="Sua senha" autocomplete="current-password">
+            <button type="button" class="password-toggle-btn" id="staffPassToggle" aria-label="Mostrar senha" aria-pressed="false">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary btn-block" id="authStaffSubmitBtn">Entrar no Painel</button>
       </form>
       ${renderAuthDemoBox()}
     `;
@@ -3094,6 +3162,17 @@
         showToast('Produto excluído.');
       } catch (err) {
         showToast(err.message);
+      }
+      return;
+    }
+    if (e.target.id === 'staffPassToggle' || e.target.closest('#staffPassToggle')) {
+      const inp = document.getElementById('staffPassInput');
+      const btn = document.getElementById('staffPassToggle');
+      if (inp && btn) {
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        btn.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
       }
       return;
     }
@@ -3566,14 +3645,23 @@
     }
     if (e.target.id === 'authStaffForm') {
       e.preventDefault();
+      const submitBtn = document.getElementById('authStaffSubmitBtn');
+      const origLabel = submitBtn ? submitBtn.textContent : 'Entrar no Painel';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Entrando...';
+      }
       try {
         const email = document.getElementById('staffEmailInput').value;
         const pass = document.getElementById('staffPassInput').value;
         const res = await API.loginStaff(email, pass);
         state.user = res.user;
         state.userStoreSlug = res.storeSlug;
-        await loadBootstrap(res.storeSlug || state.activeSlug);
-        await Promise.all([loadOrders(), loadChatData()]);
+        await Promise.all([
+          loadBootstrap(res.storeSlug || state.activeSlug),
+          loadOrders(true),
+          loadChatData(true),
+        ]);
         showToast(`Bem-vindo(a), ${res.user.name}!`);
         if (res.user.role === 'platform_admin') {
           await loadPlatformData();
@@ -3583,6 +3671,11 @@
         }
       } catch (err) {
         showToast(err.message);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
       }
       return;
     }
@@ -3924,7 +4017,8 @@
     { passive: true }
   );
 
-  // Bootstrap
+  // Bootstrap (instant SWR cache hydration + parallel network burst)
+  hydrateBootstrapFromCache(state.activeSlug);
   renderStoreHeader();
   renderCategoryPills();
   renderMenuSections();
@@ -3932,19 +4026,21 @@
 
   (async function bootstrap() {
     await API.detectMode();
-    try {
-      const me = await API.getMe();
-      state.user = me.user || null;
-      state.userStoreSlug = me.storeSlug || null;
-      state.demoEnabled = false;
-    } catch {
-      state.user = null;
-      state.demoEnabled = false;
-    }
-    await loadPublicStores();
-    await loadBootstrap(state.activeSlug);
+    const [me] = await Promise.all([
+      API.getMe().catch(() => ({ user: null, storeSlug: null })),
+      loadPublicStores(),
+      loadBootstrap(state.activeSlug),
+    ]);
+    state.user = me?.user || null;
+    state.userStoreSlug = me?.storeSlug || null;
+    state.demoEnabled = false;
     if (state.user) {
-      await Promise.all([loadOrders(), loadChatData()]);
+      renderBadges();
+      const tasks = [loadOrders(true), loadChatData(true)];
+      if (state.user.role === 'store_owner' || state.user.role === 'platform_admin') {
+        tasks.push(loadBootstrap(state.userStoreSlug || state.activeSlug));
+      }
+      await Promise.all(tasks);
     }
   })();
 })();
