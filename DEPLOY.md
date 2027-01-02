@@ -33,6 +33,21 @@ O repositório já está configurado com `netlify.toml`, build isolado `dist/` (
 
 > Enquanto `SUPABASE_SECRET_KEY` não estiver configurada, `GET /api/health` responde `503 { "ok": false }` sem vazar detalhes, e o frontend cai automaticamente para o modo vitrine offline. Assim que salvar as variáveis e disparar **Trigger deploy**, pedidos, clientes, análises, chat e fotos passam a salvar diretamente no **Supabase**.
 
+### Pastas locais prontas para deploy manual (sem segredos)
+
+Você também pode gerar pastas locais isoladas com 1 comando:
+
+```bash
+# Gera somente a pasta estática dist/ (com 404.html e _headers OWASP/CSP) para arrastar no Netlify Drop
+npm run build:netlify
+
+# Gera o pacote completo full-stack em netlify-deploy/ (netlify.toml, Functions BFF, backend e dist/)
+npm run package:netlify
+```
+
+- **`netlify-deploy/`**: contém tudo reunido em uma única pasta para deploy full-stack (Site + API BFF + Supabase), sem `.env.local`, `data/`, `node_modules/`, `.git/` ou `tests/`.
+- **`dist/`**: ideal para arrastar diretamente em https://app.netlify.com/drop (modo vitrine estática com headers OWASP/CSP via `_headers` e envio direto pelo WhatsApp).
+
 ---
 
 ## Opção B — Servidor Node.js contínuo no Render (Docker + Blueprint)

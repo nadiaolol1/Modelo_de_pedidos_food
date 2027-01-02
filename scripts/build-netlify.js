@@ -71,6 +71,20 @@ const NOT_FOUND_HTML = `<!DOCTYPE html>
 </html>
 `;
 
+const HEADERS_CONTENT = `/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  X-XSS-Protection: 1; mode=block
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+
+/img/*
+  Cache-Control: public, max-age=86400
+`;
+
 function copyDirRecursive(srcDir, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
   const entries = fs.readdirSync(srcDir, { withFileTypes: true });
@@ -105,7 +119,8 @@ function buildNetlifyDist(outDir = path.join(ROOT, 'dist')) {
   }
 
   fs.writeFileSync(path.join(targetDir, '404.html'), NOT_FOUND_HTML, 'utf8');
-  return { outDir: targetDir, files: [...PUBLIC_FILES, '404.html', 'img/'] };
+  fs.writeFileSync(path.join(targetDir, '_headers'), HEADERS_CONTENT, 'utf8');
+  return { outDir: targetDir, files: [...PUBLIC_FILES, '404.html', '_headers', 'img/'] };
 }
 
 if (require.main === module) {

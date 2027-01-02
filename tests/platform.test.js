@@ -682,10 +682,11 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     });
     assert.equal(analyticsBlocked.status, 403);
 
+    const todayIso = new Date().toISOString().slice(0, 10);
     const analytics = await jsonReq(
       baseUrl,
       'GET',
-      '/api/stores/lu-burguers/analytics?from=2026-01-01&to=2026-12-31',
+      `/api/stores/lu-burguers/analytics?from=2026-01-01&to=${todayIso}`,
       { cookie: luOwnerCookie }
     );
     assert.equal(analytics.status, 200);
@@ -701,7 +702,7 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     const rangedOrders = await jsonReq(
       baseUrl,
       'GET',
-      '/api/stores/lu-burguers/orders?from=2026-01-01&to=2026-12-31',
+      `/api/stores/lu-burguers/orders?from=2026-01-01&to=${todayIso}`,
       { cookie: luOwnerCookie }
     );
     assert.equal(rangedOrders.status, 200);
@@ -786,7 +787,9 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
     assert.deepEqual(JSON.parse(unconfHealth.body), { ok: false });
 
     // Isolated dist/ build contains strictly public frontend assets
+    const { packageNetlifyBundle } = require('../scripts/package-netlify.js');
     const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'lu-netlify-dist-'));
+    const tmpBundle = fs.mkdtempSync(path.join(os.tmpdir(), 'lu-netlify-bundle-'));
     try {
       buildNetlifyDist(tmpDist);
       for (const pub of [
@@ -796,10 +799,14 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
         'menu-data.js',
         'store-client.js',
         '404.html',
+        '_headers',
         path.join('img', 'burger_solo.png'),
       ]) {
         assert.ok(fs.existsSync(path.join(tmpDist, pub)), `Missing public asset in dist: ${pub}`);
       }
+      const headersTxt = fs.readFileSync(path.join(tmpDist, '_headers'), 'utf8');
+      assert.ok(headersTxt.includes('Content-Security-Policy:'));
+      assert.ok(headersTxt.includes('X-Content-Type-Options: nosniff'));
       for (const priv of [
         'server.js',
         'db.js',
@@ -811,8 +818,32 @@ test('Plataforma completa SQLite, RBAC, CRUD, Upload, Pedidos, Edição e Chat',
       ]) {
         assert.equal(fs.existsSync(path.join(tmpDist, priv)), false, `Private file leaked into dist: ${priv}`);
       }
+
+      // Self-contained full-stack Netlify deploy bundle
+      packageNetlifyBundle(tmpBundle);
+      for (const expected of [
+        'netlify.toml',
+        'package.json',
+        'package-lock.json',
+        '.env.example',
+        'server.js',
+        'supabase-db.js',
+        'supabase-client.js',
+        path.join('scripts', 'build-netlify.js'),
+        path.join('netlify', 'functions', 'api.js'),
+        path.join('dist', 'index.html'),
+        path.join('dist', '_headers'),
+        path.join('dist', '404.html'),
+        path.join('dist', 'img', 'burger_solo.png'),
+      ]) {
+        assert.ok(fs.existsSync(path.join(tmpBundle, expected)), `Missing file in netlify-deploy bundle: ${expected}`);
+      }
+      for (const forbidden of ['.env.local', '.env', 'data', 'node_modules', '.git', 'tests']) {
+        assert.equal(fs.existsSync(path.join(tmpBundle, forbidden)), false, `Forbidden entry leaked into netlify-deploy: ${forbidden}`);
+      }
     } finally {
       fs.rmSync(tmpDist, { recursive: true, force: true });
+      fs.rmSync(tmpBundle, { recursive: true, force: true });
     }
   });
 });

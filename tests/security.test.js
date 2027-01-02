@@ -476,6 +476,12 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     assert.ok(renderYaml.includes('sync: false'));
 
     const netlifyToml = fs.readFileSync(netlifyTomlPath, 'utf8');
+    const pkgNetlifyPath = path.join(ROOT, 'scripts', 'package-netlify.js');
+    assert.ok(fs.existsSync(pkgNetlifyPath), 'scripts/package-netlify.js must exist');
+    assert.ok(
+      netlifyToml.startsWith('"$schema" = "https://open-api.netlify.com/netlify.schema.json"'),
+      'netlify.toml must start with official $schema directive'
+    );
     assert.ok(/publish\s*=\s*"dist"/.test(netlifyToml), 'netlify.toml must publish isolated dist/ (not .)');
     assert.ok(/command\s*=\s*"npm run build:netlify"/.test(netlifyToml));
     assert.ok(netlifyToml.includes('/.netlify/functions/api/api/:splat'));
@@ -484,6 +490,13 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
     assert.ok(netlifyToml.includes("connect-src 'self'"));
     assert.ok(netlifyToml.includes('X-Content-Type-Options = "nosniff"'));
     assert.ok(netlifyToml.includes('Cross-Origin-Opener-Policy = "same-origin"'));
+
+    const gi = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
+    const di = fs.readFileSync(path.join(ROOT, '.dockerignore'), 'utf8');
+    for (const ignored of ['dist/', 'netlify-deploy/', '.netlify/']) {
+      assert.ok(gi.includes(ignored), `.gitignore must ignore ${ignored}`);
+      assert.ok(di.includes(ignored), `.dockerignore must ignore ${ignored}`);
+    }
 
     const supabaseDbSrc = fs.readFileSync(supabaseDbPath, 'utf8');
     assert.ok(supabaseDbSrc.includes('getStoreAnalytics'), 'supabase-db.js must implement getStoreAnalytics');
@@ -497,6 +510,7 @@ test('OWASP Security & Zero-Exposure Audit Suite', async (t) => {
       ['netlify.toml', netlifyToml],
       ['netlify/functions/api.js', fs.readFileSync(netlifyFnPath, 'utf8')],
       ['scripts/build-netlify.js', fs.readFileSync(buildNetlifyPath, 'utf8')],
+      ['scripts/package-netlify.js', fs.readFileSync(pkgNetlifyPath, 'utf8')],
     ]) {
       assert.equal(/sb_publishable_[A-Za-z0-9_-]{12,}/.test(content), false, `Real key in ${name}`);
       assert.equal(/sb_secret_[A-Za-z0-9_-]{12,}/.test(content), false, `Real secret in ${name}`);
